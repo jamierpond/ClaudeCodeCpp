@@ -1,0 +1,8 @@
+plugin
+marketplace
+remove
+--help
+--json
+--scope
+project
+name-value

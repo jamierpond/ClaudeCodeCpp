@@ -1,0 +1,7 @@
+plugin
+prune
+--dry-run
+--help
+--scope
+project
+--yes

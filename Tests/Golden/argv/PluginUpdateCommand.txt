@@ -1,0 +1,10 @@
+plugin
+update
+--accept-command
+acceptCommand-value
+--help
+--json
+--scope
+managed
+--yes
+plugin-value

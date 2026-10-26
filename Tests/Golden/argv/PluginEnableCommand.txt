@@ -1,0 +1,7 @@
+plugin
+enable
+--help
+--json
+--scope
+managed
+plugin-value

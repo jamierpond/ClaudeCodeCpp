@@ -1,0 +1,4 @@
+auto-mode
+reset
+-h
+-y

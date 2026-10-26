@@ -1,0 +1,5 @@
+auth
+status
+-h
+--json
+--text

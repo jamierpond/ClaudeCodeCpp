@@ -1,0 +1,8 @@
+auth
+login
+--claudeai
+--console
+--email
+email-value
+--help
+--sso

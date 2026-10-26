@@ -1,0 +1,11 @@
+plugin
+tag
+path-value
+--dry-run
+-f
+-h
+-m
+message-value
+--push
+--remote
+remote-value

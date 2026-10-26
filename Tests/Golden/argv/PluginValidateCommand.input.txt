@@ -1,0 +1,8 @@
+plugin
+validate
+path-value
+-h
+--json
+--profile
+directory
+--strict

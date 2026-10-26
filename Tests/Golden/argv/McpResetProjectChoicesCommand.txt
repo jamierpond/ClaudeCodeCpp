@@ -1,0 +1,3 @@
+mcp
+reset-project-choices
+--help

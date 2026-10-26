@@ -1,0 +1,5 @@
+mcp
+add-from-claude-desktop
+--help
+--scope
+project

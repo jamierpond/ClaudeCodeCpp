@@ -1,0 +1,4 @@
+plugin
+details
+name-value
+-h

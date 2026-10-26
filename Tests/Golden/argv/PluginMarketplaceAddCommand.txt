@@ -1,0 +1,14 @@
+plugin
+marketplace
+add
+--claudeai
+--help
+--json
+--scope
+project
+--sparse
+sparsePaths-1
+--sparse
+sparsePaths-2
+--
+source-value

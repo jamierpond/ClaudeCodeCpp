@@ -1,0 +1,5 @@
+auth
+status
+--help
+--json
+--text

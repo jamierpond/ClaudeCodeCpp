@@ -1,0 +1,4 @@
+mcp
+get
+--help
+name-value

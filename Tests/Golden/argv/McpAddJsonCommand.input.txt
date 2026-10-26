@@ -1,0 +1,8 @@
+mcp
+add-json
+name-value
+json-value
+--client-secret
+-h
+-s
+project

@@ -1,0 +1,5 @@
+auto-mode
+critique
+-h
+--model
+model-value

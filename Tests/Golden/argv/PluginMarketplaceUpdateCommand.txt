@@ -1,0 +1,6 @@
+plugin
+marketplace
+update
+--help
+--json
+name-value

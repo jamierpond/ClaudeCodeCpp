@@ -1,0 +1,6 @@
+plugin
+list
+--available
+--data-size=dataSize-value
+--help
+--json

@@ -1,0 +1,4 @@
+plugin
+test
+--help
+directory-value

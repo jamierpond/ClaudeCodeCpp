@@ -1,0 +1,9 @@
+plugin
+eval
+init
+--bare
+--eval-dir
+evalDirectory-value
+--help
+--interactive
+name-value

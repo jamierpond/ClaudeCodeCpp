@@ -1,0 +1,5 @@
+mcp
+login
+--help
+--no-browser
+name-value

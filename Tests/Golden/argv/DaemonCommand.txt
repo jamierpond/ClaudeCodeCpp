@@ -1,0 +1,10 @@
+daemon
+--any
+--help
+--json-path
+jsonPath-value
+--keep-workers
+--log-file
+logFile-value
+subcommand-value
+argument-value

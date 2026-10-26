@@ -1,0 +1,7 @@
+purge
+--all
+--dry-run
+--help
+--interactive
+--yes
+path-value

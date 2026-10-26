@@ -1,0 +1,10 @@
+plugin
+uninstall
+--help
+--json
+--keep-data
+--prune
+--scope
+project
+--yes
+plugin-value

@@ -1,0 +1,10 @@
+plugin
+uninstall
+plugin-value
+-h
+--json
+--keep-data
+--prune
+-s
+project
+-y

@@ -1,0 +1,7 @@
+purge
+path-value
+--all
+--dry-run
+-h
+-i
+-y

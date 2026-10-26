@@ -1,0 +1,7 @@
+plugin
+prune
+--dry-run
+-h
+-s
+project
+-y

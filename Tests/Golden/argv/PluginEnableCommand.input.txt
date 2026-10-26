@@ -1,0 +1,7 @@
+plugin
+enable
+plugin-value
+-h
+--json
+-s
+managed

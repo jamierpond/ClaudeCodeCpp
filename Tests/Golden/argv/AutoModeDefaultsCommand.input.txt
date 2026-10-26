@@ -1,0 +1,5 @@
+auto-mode
+defaults
+-h
+--label
+label-value

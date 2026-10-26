@@ -1,0 +1,4 @@
+plugin
+details
+--help
+name-value

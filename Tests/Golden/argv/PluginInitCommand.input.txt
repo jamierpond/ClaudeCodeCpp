@@ -1,0 +1,14 @@
+plugin
+init
+name-value
+--author
+author-value
+--author-email
+authorEmail-value
+--description
+description-value
+-f
+-h
+--with
+components-1
+components-2

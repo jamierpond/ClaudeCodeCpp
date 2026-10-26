@@ -1,0 +1,7 @@
+rm
+--discard-unpushed
+discardUnpushed-value
+--force-remove-worktree
+forceRemoveWorktree-value
+--help
+target-value

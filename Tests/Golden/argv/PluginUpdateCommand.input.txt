@@ -1,0 +1,10 @@
+plugin
+update
+plugin-value
+--accept-command
+acceptCommand-value
+-h
+--json
+-s
+managed
+-y

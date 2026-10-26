@@ -1,0 +1,4 @@
+mcp
+get
+name-value
+-h

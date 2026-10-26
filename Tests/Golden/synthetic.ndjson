@@ -1,0 +1,19 @@
+{"type":"system","subtype":"compact_boundary","session_id":"s-1","uuid":"u-1","compact_metadata":{"trigger":"auto","pre_tokens":1234}}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded","session_id":"s-1","uuid":"u-2"}
+{"type":"control_request","request_id":"req-h","request":{"subtype":"hook_callback","callback_id":"hook_0","input":{"hook_event_name":"PreToolUse"},"tool_use_id":"toolu_1"}}
+{"type":"control_request","request_id":"req-m","request":{"subtype":"mcp_message","server_name":"my-tools","message":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}}
+{"type":"control_request","request_id":"req-e","request":{"subtype":"elicitation","mcp_server_name":"my-tools","message":"Pick one"}}
+{"type":"control_request","request_id":"req-x","request":{"subtype":"something_new"}}
+{"type":"control_cancel_request","request_id":"req-h"}
+{"type":"control_response","response":{"subtype":"error","request_id":"req_9","error":"no such thing"}}
+{"type":"keep_alive"}
+{"type":"tool_progress","tool_use_id":"toolu_1","tool_name":"Bash","session_id":"s-1","uuid":"u-3"}
+{"type":"prompt_suggestion","suggestion":"Run the tests","session_id":"s-1","uuid":"u-4"}
+{"type":"auth_status","isAuthenticating":true,"output":["Opening browser"],"session_id":"s-1","uuid":"u-5"}
+{"type":"brand_new_type","payload":{"x":[1,2,{}]}}
+{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":3,"errors":["Reached maximum number of turns (3)"],"session_id":"s-1","uuid":"u-6","result":null}
+{"type":"assistant","message":"not an object"}
+this is not json
+{"type":"system","subtype":"plugin_install","status":"failed","name":"demo@market","error":"not found","uuid":"u-7","session_id":"s-1"}
+{"type":"system","subtype":"elicitation_complete","mcp_server_name":"my-tools","elicitation_id":"el-1","uuid":"u-8","session_id":"s-1"}
+{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":800,"error_status":null,"error":"unknown","no_response":{"waited_ms":30000,"retry_wait_ms":800},"session_id":"s-1","uuid":"u-9"}

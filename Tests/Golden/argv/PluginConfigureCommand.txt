@@ -1,0 +1,6 @@
+plugin
+configure
+--help
+--json
+--values-stdin
+plugin-value

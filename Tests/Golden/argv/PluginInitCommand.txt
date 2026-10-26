@@ -1,0 +1,16 @@
+plugin
+init
+--author
+author-value
+--author-email
+authorEmail-value
+--description
+description-value
+--force
+--help
+--with
+components-1
+--with
+components-2
+--
+name-value

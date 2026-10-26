@@ -1,0 +1,5 @@
+auto-mode
+defaults
+--help
+--label
+label-value
