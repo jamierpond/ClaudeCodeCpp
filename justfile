@@ -12,13 +12,18 @@
 build_dir  := "build"
 build_type := "Release"
 
+# eacp with the Process options this repo needs (removedEnvironment,
+# inheritErrorOutput), until that branch is merged and the pin in
+# CMakeLists.txt moves to it. Override: just eacp_source=/path build
+eacp_source := env_var("HOME") + "/projects/eacp-process-child-environment"
+
 # Show the recipe list by default.
 default:
     @just --list
 
 # Configure the CMake build tree (idempotent; first run fetches deps via CPM).
 configure:
-    cmake -S . -B {{build_dir}} -G Ninja -DCMAKE_BUILD_TYPE={{build_type}}
+    cmake -S . -B {{build_dir}} -G Ninja -DCMAKE_BUILD_TYPE={{build_type}} -DCPM_eacp_SOURCE={{eacp_source}}
 
 # Build the app.
 build: configure
@@ -31,7 +36,7 @@ test: configure
 
 # Run the real claude with --model haiku through the library.
 live-test:
-    cmake -S . -B {{build_dir}} -G Ninja -DCMAKE_BUILD_TYPE={{build_type}} -DCLAUDECLI_LIVE_TESTS=ON
+    cmake -S . -B {{build_dir}} -G Ninja -DCMAKE_BUILD_TYPE={{build_type}} -DCPM_eacp_SOURCE={{eacp_source}} -DCLAUDECLI_LIVE_TESTS=ON
     cmake --build {{build_dir}} --target ClaudeCLILiveTests
     "{{build_dir}}/Tests/ClaudeCLILiveTests"
 

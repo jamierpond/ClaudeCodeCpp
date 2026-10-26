@@ -1,5 +1,8 @@
 #include "Sessions.h"
 
+#include <JavaScriptText.h>
+#include <JsonFields.h>
+
 #include <eacp/Core/Utils/Files.h>
 
 #include <algorithm>
@@ -13,34 +16,8 @@ namespace
 constexpr auto transcriptPattern = "*.jsonl";
 constexpr auto replacementCharacter = '-';
 constexpr auto longestPlainDirectoryName = std::size_t {200};
-constexpr auto hashBase = 36U;
-constexpr auto hashDigits =
-    std::string_view {"0123456789abcdefghijklmnopqrstuvwxyz"};
-constexpr auto hashMultiplierShift = 5U;
-constexpr auto replacementCodePoint = char32_t {0xFFFD};
-constexpr auto firstSupplementaryCodePoint = char32_t {0x10000};
-constexpr auto highSurrogateBase = char32_t {0xD800};
-constexpr auto lowSurrogateBase = char32_t {0xDC00};
-constexpr auto surrogatePayloadBits = 10U;
-constexpr auto surrogatePayloadMask = char32_t {0x3FF};
-constexpr auto continuationMask = 0xC0U;
-constexpr auto continuationMarker = 0x80U;
-constexpr auto continuationPayloadMask = 0x3FU;
-constexpr auto continuationPayloadBits = 6U;
-
-struct Utf8LeadByte
-{
-    unsigned mask;
-    unsigned marker;
-    std::size_t length;
-};
-
-constexpr auto utf8LeadBytes = std::array<Utf8LeadByte, 4> {{
-    {0x80U, 0x00U, 1},
-    {0xE0U, 0xC0U, 2},
-    {0xF0U, 0xE0U, 3},
-    {0xF8U, 0xF0U, 4},
-}};
+constexpr auto hashRadix = 36U;
+constexpr auto lastAsciiCodeUnit = char16_t {0x7F};
 
 bool isAsciiLetterOrDigit(char character)
 {
@@ -60,160 +37,23 @@ std::string joinTextBlocks(const Miro::Json::Array& blocks)
 
     for (const auto& block: blocks)
     {
-        if (!block.isObject())
-            continue;
-
-        auto type = Miro::Json::find(block.asObject(), "type");
-        auto blockText = Miro::Json::find(block.asObject(), "text");
-
-        if (type == nullptr || !type->isString() || type->asString() != "text")
-            continue;
-
-        if (blockText == nullptr || !blockText->isString())
+        if (jsonfields::readStringField(block, "type") != "text")
             continue;
 
         if (!text.empty())
             text += '\n';
 
-        text += blockText->asString();
+        text += jsonfields::readStringField(block, "text");
     }
 
     return text;
 }
 
-// One code point from the front of `text`, U+FFFD for a malformed sequence,
-// as the bytes of a path are decoded into a JavaScript string.
-char32_t takeCodePoint(std::string_view& text)
-{
-    auto lead = static_cast<unsigned char>(text.front());
-
-    for (const auto& form: utf8LeadBytes)
-    {
-        if ((lead & form.mask) != form.marker)
-            continue;
-
-        if (text.size() < form.length)
-            break;
-
-        auto codePoint = static_cast<char32_t>(lead & ~form.mask);
-
-        for (std::size_t index = 1; index < form.length; ++index)
-        {
-            auto byte = static_cast<unsigned char>(text[index]);
-
-            if ((byte & continuationMask) != continuationMarker)
-            {
-                text.remove_prefix(1);
-                return replacementCodePoint;
-            }
-
-            codePoint = (codePoint << continuationPayloadBits)
-                        | (byte & continuationPayloadMask);
-        }
-
-        text.remove_prefix(form.length);
-        return codePoint;
-    }
-
-    text.remove_prefix(1);
-    return replacementCodePoint;
-}
-
-// The UTF-16 code units JavaScript's string methods see.
-std::u16string convertToUtf16(std::string_view text)
-{
-    auto units = std::u16string {};
-
-    while (!text.empty())
-    {
-        auto codePoint = takeCodePoint(text);
-
-        if (codePoint < firstSupplementaryCodePoint)
-        {
-            units.push_back(static_cast<char16_t>(codePoint));
-            continue;
-        }
-
-        auto offset = codePoint - firstSupplementaryCodePoint;
-        auto high = highSurrogateBase + (offset >> surrogatePayloadBits);
-        auto low = lowSurrogateBase + (offset & surrogatePayloadMask);
-        units.push_back(static_cast<char16_t>(high));
-        units.push_back(static_cast<char16_t>(low));
-    }
-
-    return units;
-}
-
-// claude's `h = (h << 5) - h + charCodeAt(i) | 0` over UTF-16 units, then
-// Math.abs(h).toString(36).
+// claude's `Math.abs(hash(path)).toString(36)`.
 std::string hashProjectPath(const std::u16string& units)
 {
-    auto hash = std::uint32_t {0};
-
-    for (auto unit: units)
-    {
-        hash =
-            (hash << hashMultiplierShift) - hash + static_cast<std::uint32_t>(unit);
-    }
-
-    auto signedHash = static_cast<std::int32_t>(hash);
-    auto magnitude =
-        static_cast<std::uint64_t>(std::abs(static_cast<std::int64_t>(signedHash)));
-    auto digits = std::string {};
-
-    do
-    {
-        digits.insert(digits.begin(), hashDigits[magnitude % hashBase]);
-        magnitude /= hashBase;
-    } while (magnitude > 0);
-
-    return digits;
-}
-
-std::string getSessionIdFromPath(const std::string& path)
-{
-    return eacp::FilePath {path}.stem();
-}
-} // namespace
-
-std::string encodeProjectDirectoryName(std::string_view workingDirectory)
-{
-    auto units = convertToUtf16(workingDirectory);
-    auto name = std::string {};
-
-    for (auto unit: units)
-    {
-        auto isAscii = unit < continuationMarker;
-        auto character = static_cast<char>(unit);
-
-        if (isAscii && isAsciiLetterOrDigit(character))
-            name += character;
-        else
-            name += replacementCharacter;
-    }
-
-    if (name.size() <= longestPlainDirectoryName)
-        return name;
-
-    return name.substr(0, longestPlainDirectoryName) + replacementCharacter
-           + hashProjectPath(units);
-}
-
-std::string resolveClaudeConfigDirectory(const Environment& environment)
-{
-    auto configured = findEnvironmentValue(environment, "CLAUDE_CONFIG_DIR");
-
-    if (!configured.empty())
-        return configured;
-
-    return findEnvironmentValue(environment, "HOME") + "/.claude";
-}
-
-std::string getProjectTranscriptDirectory(const std::string& configDirectory,
-                                          std::string_view workingDirectory)
-{
-    return configDirectory + "/projects/"
-           + encodeProjectDirectoryName(workingDirectory);
+    auto hash = static_cast<std::int64_t>(javascripttext::hashString(units));
+    return javascripttext::formatIntegerInBase(std::abs(hash), hashRadix);
 }
 
 Transcript parseTranscript(std::string_view text)
@@ -253,34 +93,68 @@ Transcript parseTranscript(std::string_view text)
     return transcript;
 }
 
+std::string extractMessageText(const TranscriptRecord& record)
+{
+    const auto& content = jsonfields::readField(record.message, "content");
+
+    if (content.isString())
+        return content.asString();
+
+    if (content.isArray())
+        return joinTextBlocks(content.asArray());
+
+    return {};
+}
+} // namespace
+
+std::string encodeProjectDirectoryName(std::string_view workingDirectory)
+{
+    auto units = javascripttext::convertToUtf16(workingDirectory);
+    auto name = std::string {};
+
+    for (auto unit: units)
+    {
+        auto isAscii = unit <= lastAsciiCodeUnit;
+        auto character = static_cast<char>(unit);
+
+        if (isAscii && isAsciiLetterOrDigit(character))
+            name += character;
+        else
+            name += replacementCharacter;
+    }
+
+    if (name.size() <= longestPlainDirectoryName)
+        return name;
+
+    return name.substr(0, longestPlainDirectoryName) + replacementCharacter
+           + hashProjectPath(units);
+}
+
+std::string resolveClaudeConfigDirectory(const std::string& configuredDirectory,
+                                         const std::string& homeDirectory)
+{
+    if (!configuredDirectory.empty())
+        return configuredDirectory;
+
+    return (eacp::FilePath {homeDirectory} / ".claude").str();
+}
+
+std::string getProjectTranscriptDirectory(const std::string& configDirectory,
+                                          std::string_view workingDirectory)
+{
+    return configDirectory + "/projects/"
+           + encodeProjectDirectoryName(workingDirectory);
+}
+
 Transcript readTranscript(const std::string& path)
 {
     auto transcript = parseTranscript(eacp::Files::readFile(path));
     transcript.path = path;
 
     if (transcript.sessionId.empty())
-        transcript.sessionId = getSessionIdFromPath(path);
+        transcript.sessionId = eacp::FilePath {path}.stem();
 
     return transcript;
-}
-
-std::string extractMessageText(const TranscriptRecord& record)
-{
-    if (!record.message.isObject())
-        return {};
-
-    auto content = Miro::Json::find(record.message.asObject(), "content");
-
-    if (content == nullptr)
-        return {};
-
-    if (content->isString())
-        return content->asString();
-
-    if (content->isArray())
-        return joinTextBlocks(content->asArray());
-
-    return {};
 }
 
 SessionSummary summariseTranscript(const Transcript& transcript)

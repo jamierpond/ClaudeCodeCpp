@@ -1,0 +1,5 @@
+add_library(ExecutableLookup STATIC ExecutableLookup.cpp)
+
+target_include_directories(ExecutableLookup PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ExecutableLookup PRIVATE eacp-core)
+set_strict_warnings_level(ExecutableLookup)

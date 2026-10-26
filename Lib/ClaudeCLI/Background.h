@@ -2,7 +2,6 @@
 
 #include "ClaudeLaunch.h"
 #include "Commands.h"
-#include "Pty.h"
 
 #include <Miro/Reflect.h>
 
@@ -25,9 +24,6 @@ struct CommandOutput
     std::string output;
     std::string errorOutput;
 };
-
-CommandOutput runCommandCapturingOutput(const ClaudeLaunch& launch,
-                                        const std::vector<std::string>& arguments);
 
 struct BackgroundStartLine
 {
@@ -91,7 +87,7 @@ CommandOutput removeBackgroundSession(const ClaudeLaunch& launch,
 CommandOutput respawnBackgroundSession(const ClaudeLaunch& launch,
                                        const RespawnCommand& command);
 
-// Attaching is the interactive TUI: run these through runAttached.
-PtyOptions makeAttachOptions(const ClaudeLaunch& launch,
-                             const AttachCommand& command);
+// Attaching is the interactive TUI: run these through pty::runAttached.
+pty::PtyOptions makeAttachOptions(const ClaudeLaunch& launch,
+                                  const AttachCommand& command);
 } // namespace claudecli

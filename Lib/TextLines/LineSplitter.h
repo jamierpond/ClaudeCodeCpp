@@ -5,11 +5,14 @@
 #include <string_view>
 #include <vector>
 
-namespace claudecli
+namespace textlines
 {
 // Turns pipe reads into whole NDJSON lines. A chunk may end mid-line or
 // mid-UTF-8 sequence; only '\n' splits, and it never occurs inside a
 // multi-byte sequence, so bytes are held until their line is complete.
+// The line with a '\n' added unless it already ends with one.
+std::string terminateLine(std::string line);
+
 class LineSplitter
 {
 public:
@@ -21,4 +24,4 @@ public:
 private:
     std::string pending;
 };
-} // namespace claudecli
+} // namespace textlines

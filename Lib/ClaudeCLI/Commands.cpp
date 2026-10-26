@@ -2,46 +2,6 @@
 
 namespace claudecli
 {
-namespace parsing
-{
-std::vector<std::string>
-    renderPassthroughAndPositionals(bool isCommander,
-                                    const std::vector<std::string>& passthrough,
-                                    const std::vector<std::string>& positionals,
-                                    bool hasOpenEndedOption)
-{
-    auto arguments = passthrough;
-
-    if (positionals.empty())
-        return arguments;
-
-    auto hasOptionLikePositional = false;
-
-    for (const auto& positional: positionals)
-    {
-        hasOptionLikePositional =
-            hasOptionLikePositional || looksLikeOption(positional);
-    }
-
-    if (isCommander && (hasOptionLikePositional || hasOpenEndedOption))
-        arguments.emplace_back("--");
-
-    for (const auto& positional: positionals)
-        arguments.push_back(positional);
-
-    return arguments;
-}
-
-OptionTokenParts splitLongOption(const std::string& argument)
-{
-    auto equals = argument.find('=');
-
-    if (equals == std::string::npos)
-        return {argument, std::nullopt};
-
-    return {argument.substr(0, equals), argument.substr(equals + 1)};
-}
-} // namespace parsing
 
 namespace
 {
@@ -86,20 +46,20 @@ std::optional<CommandNode> findChildCommandNode(const std::vector<std::string>& 
     return std::nullopt;
 }
 
-const parsing::CommandSpec<GroupCommand>& getGroupCommandSpec()
+const commandline::CommandSpec<GroupCommand>& getGroupCommandSpec()
 {
     static const auto spec = []
     {
-        auto built = parsing::CommandSpec<GroupCommand> {};
-        built.options.push_back(
-            parsing::bindFlag<GroupCommand>({"--help", "-h"}, &GroupCommand::help));
+        auto built = commandline::CommandSpec<GroupCommand> {};
+        built.options.push_back(commandline::bindFlag<GroupCommand>(
+            {"--help", "-h"}, &GroupCommand::help));
         return built;
     }();
 
     return spec;
 }
 
-Command parseChildCommand(parsing::ParseState& state,
+Command parseChildCommand(commandline::ParseState& state,
                           const std::vector<std::string>& path,
                           std::vector<std::string> inheritedPassthrough,
                           std::size_t firstTokenOfParent)
@@ -116,7 +76,7 @@ Command parseChildCommand(parsing::ParseState& state,
     return child->parse(state, child->path, inheritedPassthrough);
 }
 
-Command parseGroupAt(parsing::ParseState& state,
+Command parseGroupAt(commandline::ParseState& state,
                      const std::vector<std::string>& path,
                      const std::vector<std::string>& inheritedPassthrough)
 {
@@ -127,7 +87,7 @@ Command parseGroupAt(parsing::ParseState& state,
     auto isSubcommandName = [&path](const std::string& name)
     { return findChildCommandNode(path, name).has_value(); };
 
-    if (parsing::parseCommandArguments(
+    if (commandline::parseCommandArguments(
             getGroupCommandSpec(), group, state, isSubcommandName))
     {
         return parseChildCommand(state, path, inheritedPassthrough, firstToken);
@@ -139,7 +99,7 @@ Command parseGroupAt(parsing::ParseState& state,
 ParsedCommandLine parseArguments(const std::vector<std::string>& arguments)
 {
     auto commandLine = ParsedCommandLine {};
-    auto state = parsing::ParseState {arguments, 0, commandLine.tokens};
+    auto state = commandline::ParseState {arguments, 0, commandLine.tokens};
     commandLine.command =
         parseCommandAt<SessionCommand, &getSessionCommandSpec>(state, {}, {});
     return commandLine;
@@ -160,7 +120,7 @@ std::vector<std::string> renderArguments(const ParsedCommandLine& commandLine)
 
 std::vector<std::string> toArguments(const GroupCommand& command)
 {
-    return parsing::renderOptions(getGroupCommandSpec(), command, command.path);
+    return commandline::renderOptions(getGroupCommandSpec(), command, command.path);
 }
 
 std::vector<std::string> toArguments(const Command& command)

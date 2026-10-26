@@ -29,15 +29,12 @@ struct HeadlessOptions
     // requests to this host instead of denying them.
     bool answersPermissionPrompts = false;
 
-    // claude's stderr goes straight to this descriptor as it is written
-    // (claude-cpp passes its own stderr); empty collects it for
-    // getErrorOutput.
-    std::optional<int> standardErrorDescriptor;
+    // claude's stderr goes straight to ours as it is written instead of
+    // being collected for getErrorOutput.
+    bool inheritsErrorOutput = false;
 
     std::function<void(std::string_view)> onTrace = [](std::string_view) {};
 };
-
-std::vector<std::string> buildHeadlessArguments(const HeadlessOptions& options);
 
 // One `claude -p` speaking stream-json both ways. Every callback runs on
 // eacp's main thread, so the session needs eacp's loop running (Apps::run).
@@ -138,12 +135,6 @@ struct PrintResult
     std::string errorOutput;
     std::optional<ResultMessage> result;
 };
-
-std::vector<std::string> buildPrintArguments(const PrintOptions& options);
-
-// The last result object in `--output-format json` output, verbose (an
-// array of every message) or not.
-std::optional<ResultMessage> findResultInJsonOutput(std::string_view output);
 
 // One `claude -p` that resolves on the main thread once claude exits.
 eacp::Threads::Async<PrintResult> runPrint(const PrintOptions& options);

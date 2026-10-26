@@ -1,5 +1,7 @@
 #include "Messages.h"
 
+#include <JsonFields.h>
+
 #include <array>
 #include <exception>
 #include <utility>
@@ -17,34 +19,6 @@ constexpr auto resultSubtypes =
         {ResultSubtype::errorMaxStructuredOutputRetries,
          "error_max_structured_output_retries"},
     }};
-
-std::string readStringField(const Miro::JSON& value, std::string_view key)
-{
-    if (!value.isObject())
-        return {};
-
-    auto field = Miro::Json::find(value.asObject(), key);
-
-    if (field == nullptr || !field->isString())
-        return {};
-
-    return field->asString();
-}
-
-const Miro::JSON& readObjectField(const Miro::JSON& value, std::string_view key)
-{
-    static const auto missing = Miro::JSON {};
-
-    if (!value.isObject())
-        return missing;
-
-    auto field = Miro::Json::find(value.asObject(), key);
-
-    if (field == nullptr)
-        return missing;
-
-    return *field;
-}
 
 template <typename Reflected>
 Reflected readReflected(const Miro::JSON& value)
@@ -84,9 +58,9 @@ InboundControlRequest readInboundControlRequest(const std::string& subtype,
 ControlRequestMessage readControlRequest(const Miro::JSON& value)
 {
     auto message = ControlRequestMessage {};
-    message.requestId = readStringField(value, "request_id");
-    const auto& request = readObjectField(value, "request");
-    message.subtype = readStringField(request, "subtype");
+    message.requestId = jsonfields::readStringField(value, "request_id");
+    const auto& request = jsonfields::readField(value, "request");
+    message.subtype = jsonfields::readStringField(request, "subtype");
     message.request = readInboundControlRequest(message.subtype, request);
     message.raw = value;
     return message;
@@ -94,7 +68,7 @@ ControlRequestMessage readControlRequest(const Miro::JSON& value)
 
 Message readSystemMessage(const Miro::JSON& value)
 {
-    auto subtype = readStringField(value, "subtype");
+    auto subtype = jsonfields::readStringField(value, "subtype");
 
     if (subtype == "init")
         return readReflected<SystemInitMessage>(value);
@@ -293,7 +267,7 @@ bool isSuccessfulResponse(const ControlResponseMessage& message)
 
 Message parseMessage(const Miro::JSON& value)
 {
-    auto type = readStringField(value, "type");
+    auto type = jsonfields::readStringField(value, "type");
 
     try
     {

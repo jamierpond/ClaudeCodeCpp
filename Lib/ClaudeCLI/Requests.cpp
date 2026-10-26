@@ -1,5 +1,9 @@
 #include "Requests.h"
 
+#include <JsonFields.h>
+
+#include <eacp/Core/Utils/Random.h>
+
 namespace claudecli
 {
 namespace Json = Miro::Json;
@@ -7,6 +11,8 @@ namespace Json = Miro::Json;
 namespace
 {
 constexpr auto lineEnd = '\n';
+constexpr auto requestIdSuffixDigits = 8;
+constexpr auto hexadecimalDigits = std::string_view {"0123456789abcdef"};
 constexpr auto methodNotFoundError = 32601;
 
 Json::Value makeContentBlockValue(const OutgoingContent& content)
@@ -71,6 +77,22 @@ struct ControlRequestSubtypeVisitor
     }
 };
 } // namespace
+
+std::string makeRequestId(int counter)
+{
+    static auto random = eacp::Random {};
+    // eacp::Random draws from [min, max), so the digit count is the bound.
+    auto digitCount = static_cast<int>(hexadecimalDigits.size());
+    auto suffix = std::string {};
+
+    for (auto digit = 0; digit < requestIdSuffixDigits; ++digit)
+    {
+        auto index = static_cast<std::size_t>(random.get(0, digitCount));
+        suffix += hexadecimalDigits[index];
+    }
+
+    return "req_" + std::to_string(counter) + "_" + suffix;
+}
 
 OutgoingUserMessage makeTextUserMessage(std::string text)
 {
@@ -163,8 +185,7 @@ Miro::JSON makeElicitationResponseBody(const ElicitationResponse& response)
 Miro::JSON makeUnhandledMcpResponseBody(const McpMessageRequest& request)
 {
     auto reply = Json::Object {{"jsonrpc", "2.0"}};
-    auto hasId = request.message.isObject()
-                 && Json::find(request.message.asObject(), "id") != nullptr;
+    auto hasId = jsonfields::hasField(request.message, "id");
 
     if (!hasId)
     {

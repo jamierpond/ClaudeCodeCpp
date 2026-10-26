@@ -20,6 +20,19 @@ The protocol it implements is written down in
 Needs `just`, `cmake`, `ninja` and a C++20 compiler. Dependencies (eacp,
 Miro, NanoTest) come through CPM on the first configure.
 
+For now eacp comes from a local worktree of the branch
+`jp/process-child-environment`, which adds the `Process` options this repo
+needs:
+
+```sh
+git -C ~/projects/eacp worktree add -b jp/process-child-environment \
+    ~/projects/eacp-process-child-environment upstream/develop
+just eacp_source=/elsewhere build   # if it lives somewhere else
+```
+
+Once that branch is merged into eacp, the pin in `CMakeLists.txt` moves to
+the merged sha and the worktree is no longer needed.
+
 ```sh
 just build        # build/Apps/ClaudeCpp/claude-cpp
 just test         # unit tests: no network, no claude needed
@@ -64,12 +77,16 @@ claude writes its stderr to that file, as claude does.
 
 Link the `ClaudeCLI` target; include headers by name.
 
+Generic libraries beside it, each usable alone: `TextLines`,
+`JavaScriptText`, `JsonFields`, `ExecutableLookup`, `CommandLine` and `Pty`
+(see AGENTS.md). From `ClaudeCLI`:
+
 | Header | What it gives you |
 | --- | --- |
-| `ClaudeExecutable.h` | `resolveClaudeExecutable`, `readClaudeVersion`, `buildChildEnvironment` |
+| `ClaudeExecutable.h` | `resolveClaudeExecutable`, `readClaudeVersion`, `listNestedSessionVariables` |
+| `ClaudeLaunch.h` | where and with what environment claude starts; `makeProcessOptions`, `makePtyOptions` |
 | `Commands.h` | one struct per command (`SessionCommand`, `McpAddCommand`, `PluginInstallCommand`, …); `toArguments`, `parseArguments`, `renderArguments` |
 | `Choices.h` | enums for choice options (`PermissionMode`, `OutputFormat`, `EffortLevel`, …) |
-| `Pty.h` | `runAttached` (blocking, joined to our terminal) and `PtySession` (drive a TUI from code) |
 | `Messages.h` | every stdout message type as a reflected struct, each keeping its `raw` JSON; `parseMessageLine` never fails |
 | `Requests.h` | user messages, control requests (`initialize`, `interrupt`, `set_model`, …) and the responses a host owes |
 | `Headless.h` | `HeadlessSession` (stream-json both ways, callbacks on eacp's main thread) and the one-shot `runPrint` |
@@ -93,7 +110,7 @@ Drive a headless session (inside `eacp::Apps::run`):
 
 ```cpp
 auto options = claudecli::HeadlessOptions {};
-options.launch = {executable, workingDirectory, environment};
+options.launch.executable = executable;
 options.arguments = {"--model", "haiku"};
 options.answersPermissionPrompts = true;
 

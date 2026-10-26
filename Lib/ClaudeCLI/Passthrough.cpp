@@ -1,15 +1,18 @@
 #include "Passthrough.h"
-#include "ChildProcess.h"
 #include "Headless.h"
 #include "PrintOutput.h"
-#include "Pty.h"
 
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Thread.h>
+
+#include <ForegroundProcess.h>
+#include <Pty.h>
 
 #include <cstdio>
 #include <memory>
-#include <thread>
+#include <atomic>
+#include <poll.h>
 #include <unistd.h>
 
 namespace claudecli
@@ -111,6 +114,8 @@ bool asksForHelp(const Command& command)
         [](const auto& alternative) { return hasHelpOption(alternative); }, command);
 }
 
+// Exact bytes, flushed: eacp's Console::print adds a newline, and claude's
+// text-mode errors end without one.
 void writeToStream(std::FILE* stream, std::string_view text)
 {
     std::fwrite(text.data(), 1, text.size(), stream);
@@ -120,22 +125,19 @@ void writeToStream(std::FILE* stream, std::string_view text)
 int runInherited(const PassthroughRequest& request)
 {
     request.onTrace("passthrough: inherited stdio");
-    return runInheritingTerminal(
-        makeChildProcessOptions(request.launch, request.arguments));
+    return pty::runInForeground(
+        makeProcessOptions(request.launch, request.arguments));
 }
 
 int runOnPseudoTerminal(const PassthroughRequest& request)
 {
-    auto options = PtyOptions {};
-    options.executable = request.launch.executable;
-    options.arguments = request.arguments;
-    options.workingDirectory = request.launch.workingDirectory;
-    options.environment = request.launch.environment;
+    auto options = makePtyOptions(request.launch, request.arguments);
     options.onTrace = request.onTrace;
 
     if (!request.terminals.isErrorTerminal)
         options.standardErrorDescriptor = STDERR_FILENO;
-    return runAttached(options);
+
+    return pty::runAttached(options);
 }
 
 // The eacp app behind the headless channel: claude's stream-json on one
@@ -167,10 +169,10 @@ public:
 
     ~HeadlessPrintPassthrough()
     {
-        // Blocked in read(2) on our stdin; it only touches the session
-        // through a weak pointer, and the process is about to exit.
-        if (inputReader.joinable())
-            inputReader.detach();
+        isStopping = true;
+
+        if (inputReader.isJoinable())
+            inputReader.join();
     }
 
     HeadlessPrintPassthrough(const HeadlessPrintPassthrough&) = delete;
@@ -178,6 +180,7 @@ public:
 
 private:
     static constexpr auto launchFailureExitCode = 127;
+    static constexpr auto inputPollMilliseconds = 100;
 
     static HeadlessOptions makeSessionOptions(const PassthroughRequest& request,
                                               const PrintPlan& plan)
@@ -186,7 +189,7 @@ private:
         options.launch = request.launch;
         options.arguments = plan.sessionArguments;
         options.onTrace = request.onTrace;
-        options.standardErrorDescriptor = STDERR_FILENO;
+        options.inheritsErrorOutput = true;
         return options;
     }
 
@@ -210,17 +213,24 @@ private:
     void startForwardingStandardInput()
     {
         auto weakSession = std::weak_ptr<HeadlessSession> {session};
-        inputReader =
-            std::thread {[weakSession] { forwardStandardInput(weakSession); }};
+        inputReader.start([this, weakSession]
+                          { forwardStandardInput(weakSession, isStopping); });
     }
 
+    // Waits on stdin in short polls so the app can stop it and join.
     static void
-        forwardStandardInput(const std::weak_ptr<HeadlessSession>& weakSession)
+        forwardStandardInput(const std::weak_ptr<HeadlessSession>& weakSession,
+                             const std::atomic<bool>& shouldStop)
     {
         auto buffer = std::string(standardInputChunkSize, '\0');
 
-        while (true)
+        while (!shouldStop)
         {
+            auto waiting = pollfd {STDIN_FILENO, POLLIN, 0};
+
+            if (::poll(&waiting, 1, inputPollMilliseconds) == 0)
+                continue;
+
             auto count = ::read(STDIN_FILENO, buffer.data(), buffer.size());
 
             if (count <= 0)
@@ -246,7 +256,8 @@ private:
     PrintPlan plan;
     PrintOutputRenderer renderer {plan};
     std::shared_ptr<HeadlessSession> session;
-    std::thread inputReader;
+    std::atomic<bool> isStopping = false;
+    eacp::Threads::Thread inputReader;
 };
 } // namespace
 

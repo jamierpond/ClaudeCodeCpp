@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Environment.h"
+#include <eacp/Core/Process/Process.h>
 
 #include <functional>
 #include <memory>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace claudecli
+namespace pty
 {
 struct PtyOptions
 {
@@ -20,12 +20,15 @@ struct PtyOptions
 
     std::vector<std::string> arguments;
     std::string workingDirectory;
-    Environment environment;
 
-    // The program's stderr when it should not be the pseudo-terminal: a
-    // claude-cpp whose stderr is redirected to a file passes that file, as
-    // claude run directly would write its errors there. Stays open; only
-    // duplicated into the child.
+    // As eacp's ProcessOptions: our environment without these names, then
+    // these values on top.
+    std::vector<std::string> removedEnvironment;
+    std::vector<eacp::Processes::EnvironmentVariable> environment;
+
+    // The program's stderr when it should not be the pseudo-terminal, e.g. a
+    // host whose own stderr is redirected to a file passes that file. Stays
+    // open; only duplicated into the child.
     std::optional<int> standardErrorDescriptor;
 
     // Lifecycle events (start, resize, forwarded signals, stop, exit), one
@@ -44,8 +47,6 @@ constexpr auto shellSignalExitBase = 128;
 // What a shell reports for a waitpid status: the exit code, or 128 plus the
 // signal that ended it.
 int convertWaitStatusToExitCode(int waitStatus);
-
-bool isPseudoTerminalSupported();
 
 // Runs the child on a new pseudo-terminal and joins it to ours: raw mode,
 // window size, bytes both ways unchanged, signals forwarded, Ctrl-Z mirrored.
@@ -82,4 +83,4 @@ private:
     struct Native;
     std::unique_ptr<Native> native;
 };
-} // namespace claudecli
+} // namespace pty

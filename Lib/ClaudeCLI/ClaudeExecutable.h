@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ClaudeLaunch.h"
-#include "Environment.h"
 
 #include <optional>
 #include <string>
@@ -26,25 +25,16 @@ struct ClaudeVersion
     std::string text;
 };
 
-std::vector<std::string> splitSearchPath(std::string_view pathVariable);
-
-ExecutableSearch makeExecutableSearch(const Environment& environment);
-
-// Every executable file named claude, in the order a shell would try them:
-// PATH first, then the installer's usual homes.
-std::vector<std::string>
-    listClaudeExecutableCandidates(const ExecutableSearch& search);
-
 std::optional<std::string> resolveClaudeExecutable(const ExecutableSearch& search);
 
 ClaudeVersion parseClaudeVersion(std::string_view versionOutput);
 
 std::optional<ClaudeVersion> readClaudeVersion(const ClaudeLaunch& launch);
 
-// Set by a running Claude Code session for the processes it starts to mark
-// them as nested inside it (claude 2.1.310's own child-environment list).
-// AI_AGENT is also removed, but only when claude set it.
-const std::vector<std::string>& getNestedSessionVariableNames();
+// The variables to remove from claude's environment: the nesting markers,
+// and AI_AGENT when its value (read at the app's edge) is claude's own.
+std::vector<std::string>
+    listNestedSessionVariables(std::string_view agentVariableValue);
 
-Environment buildChildEnvironment(const Environment& parentEnvironment);
+constexpr auto agentVariableName = std::string_view {"AI_AGENT"};
 } // namespace claudecli

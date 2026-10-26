@@ -1,6 +1,9 @@
 #include "PrintOutput.h"
 #include "Passthrough.h"
 
+#include <JavaScriptText.h>
+#include <JsonFields.h>
+
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -10,12 +13,7 @@ namespace claudecli
 {
 namespace
 {
-constexpr auto largestDecimalExponent = 21;
-constexpr auto smallestDecimalExponent = -6;
-constexpr auto maximumSignificantDigits = 17;
-constexpr auto formatBufferSize = 64;
 constexpr auto maxTurnsPattern = "^Reached maximum number of turns \\((\\d+)\\)$";
-constexpr auto escapedCharacterLength = std::size_t {2};
 constexpr auto streamOnlyResultMember =
     std::string_view {"model_usage_since_last_result"};
 constexpr auto structuredOutputFailure =
@@ -65,132 +63,9 @@ bool fusesPrintWithOtherOptions(const ArgumentToken& token)
     return false;
 }
 
-// Index just past the JSON string that opens at `start`.
-std::size_t skipJsonString(std::string_view text, std::size_t start)
-{
-    auto index = start + 1;
-
-    while (index < text.size() && text[index] != '"')
-    {
-        if (text[index] == '\\')
-            index += escapedCharacterLength;
-        else
-            ++index;
-    }
-
-    return index + 1;
-}
-
-// Index just past the JSON value that starts at `start`.
-std::size_t skipJsonValue(std::string_view text, std::size_t start)
-{
-    auto depth = 0;
-    auto index = start;
-
-    while (index < text.size())
-    {
-        auto character = text[index];
-
-        if (character == '"')
-        {
-            index = skipJsonString(text, index);
-
-            if (depth == 0)
-                return index;
-
-            continue;
-        }
-
-        if (character == '{' || character == '[')
-            ++depth;
-
-        if (character == '}' || character == ']')
-        {
-            if (depth == 0)
-                return index;
-
-            --depth;
-
-            if (depth == 0)
-                return index + 1;
-        }
-
-        if (depth == 0 && character == ',')
-            return index;
-
-        ++index;
-    }
-
-    return index;
-}
-
-struct ScientificParts
-{
-    std::string digits;
-    int decimalExponent = 0;
-};
-
-// The shortest digits that read back as `value`, and n such that
-// value = 0.digits * 10^n, as ECMAScript's Number::toString defines them.
-ScientificParts findShortestDigits(double value)
-{
-    auto buffer = std::array<char, formatBufferSize> {};
-
-    for (auto precision = 0; precision < maximumSignificantDigits; ++precision)
-    {
-        std::snprintf(buffer.data(), buffer.size(), "%.*e", precision, value);
-
-        if (std::strtod(buffer.data(), nullptr) == value)
-            break;
-    }
-
-    auto text = std::string {buffer.data()};
-    auto exponentAt = text.find('e');
-    auto mantissa = text.substr(0, exponentAt);
-    auto exponent = std::atoi(text.c_str() + exponentAt + 1);
-    auto parts = ScientificParts {};
-
-    for (auto character: mantissa)
-    {
-        if (character != '.')
-            parts.digits += character;
-    }
-
-    while (parts.digits.size() > 1 && parts.digits.back() == '0')
-        parts.digits.pop_back();
-
-    parts.decimalExponent = exponent + 1;
-    return parts;
-}
-
-std::string formatExponentForm(const ScientificParts& parts)
-{
-    auto exponent = parts.decimalExponent - 1;
-    auto sign = exponent < 0 ? "-" : "+";
-    auto text = parts.digits.substr(0, 1);
-
-    if (parts.digits.size() > 1)
-        text += "." + parts.digits.substr(1);
-
-    return text + "e" + sign + std::to_string(std::abs(exponent));
-}
-
 std::string readFirstError(const ResultMessage& result)
 {
-    if (!result.raw.isObject())
-        return {};
-
-    auto errors = Miro::Json::find(result.raw.asObject(), "errors");
-
-    if (errors == nullptr || !errors->isArray() || errors->asArray().empty())
-        return {};
-
-    const auto& first = errors->asArray()[0];
-
-    if (!first.isString())
-        return {};
-
-    return first.asString();
+    return jsonfields::readFirstStringInArray(result.raw, "errors");
 }
 
 std::string formatMaxTurnsError(const ResultMessage& result, const PrintPlan& plan)
@@ -274,76 +149,6 @@ std::optional<PrintPlan> makePrintPlan(const ParsedCommandLine& commandLine,
     return plan;
 }
 
-std::string removeTopLevelMember(std::string_view objectText, std::string_view key)
-{
-    auto quotedKey = "\"" + std::string {key} + "\":";
-    auto index = std::size_t {1};
-    auto memberStart = std::size_t {1};
-
-    while (index < objectText.size() && objectText[index] != '}')
-    {
-        memberStart = index;
-        auto keyEnd = skipJsonString(objectText, index);
-        auto valueEnd = skipJsonValue(objectText, keyEnd + 1);
-        auto isWanted =
-            objectText.substr(memberStart, keyEnd + 1 - memberStart) == quotedKey;
-
-        if (isWanted)
-        {
-            auto removeFrom = memberStart;
-            auto removeTo = valueEnd;
-
-            if (removeTo < objectText.size() && objectText[removeTo] == ',')
-                ++removeTo;
-            else if (removeFrom > 1 && objectText[removeFrom - 1] == ',')
-                --removeFrom;
-
-            return std::string {objectText.substr(0, removeFrom)}
-                   + std::string {objectText.substr(removeTo)};
-        }
-
-        index = valueEnd;
-
-        if (index < objectText.size() && objectText[index] == ',')
-            ++index;
-    }
-
-    return std::string {objectText};
-}
-
-std::string formatJavaScriptNumber(double value)
-{
-    if (value == 0.0)
-        return "0";
-
-    if (value < 0.0)
-        return "-" + formatJavaScriptNumber(-value);
-
-    auto parts = findShortestDigits(value);
-    auto digitCount = static_cast<int>(parts.digits.size());
-    auto exponent = parts.decimalExponent;
-
-    if (digitCount <= exponent && exponent <= largestDecimalExponent)
-    {
-        return parts.digits
-               + std::string(static_cast<std::size_t>(exponent - digitCount), '0');
-    }
-
-    if (0 < exponent && exponent <= largestDecimalExponent)
-    {
-        auto split = static_cast<std::size_t>(exponent);
-        return parts.digits.substr(0, split) + "." + parts.digits.substr(split);
-    }
-
-    if (smallestDecimalExponent < exponent && exponent <= 0)
-    {
-        return "0." + std::string(static_cast<std::size_t>(-exponent), '0')
-               + parts.digits;
-    }
-
-    return formatExponentForm(parts);
-}
-
 std::string describeResultErrorForText(const ResultMessage& result,
                                        const PrintPlan& plan)
 {
@@ -364,8 +169,8 @@ std::string describeResultErrorForText(const ResultMessage& result,
                 return "Error: Exceeded USD budget";
 
             auto budget = std::strtod(plan.maxBudgetUsd->c_str(), nullptr);
-            return "Error: Exceeded USD budget (" + formatJavaScriptNumber(budget)
-                   + ")";
+            return "Error: Exceeded USD budget ("
+                   + javascripttext::formatJavaScriptNumber(budget) + ")";
         }
 
         case ResultSubtype::errorMaxStructuredOutputRetries:
@@ -410,7 +215,10 @@ std::string PrintOutputRenderer::renderLine(std::string_view line,
         auto jsonText = std::string {line};
 
         if (result != nullptr)
-            jsonText = removeTopLevelMember(line, streamOnlyResultMember);
+        {
+            jsonText =
+                javascripttext::removeTopLevelMember(line, streamOnlyResultMember);
+        }
 
         if (plan.isVerbose)
         {

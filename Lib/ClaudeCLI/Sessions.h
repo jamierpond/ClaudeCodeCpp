@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Environment.h"
-
 #include <Miro/Reflect.h>
 
 #include <optional>
@@ -20,8 +18,10 @@ namespace claudecli
 // the path in base 36.
 std::string encodeProjectDirectoryName(std::string_view workingDirectory);
 
-// CLAUDE_CONFIG_DIR when set, else $HOME/.claude.
-std::string resolveClaudeConfigDirectory(const Environment& environment);
+// The values of CLAUDE_CONFIG_DIR (empty when unset) and HOME, read at the
+// app's edge.
+std::string resolveClaudeConfigDirectory(const std::string& configuredDirectory,
+                                         const std::string& homeDirectory);
 
 std::string getProjectTranscriptDirectory(const std::string& configDirectory,
                                           std::string_view workingDirectory);
@@ -66,12 +66,7 @@ struct Transcript
     int unreadableLineCount = 0;
 };
 
-Transcript parseTranscript(std::string_view text);
 Transcript readTranscript(const std::string& path);
-
-// The text of a user or assistant record: a string content, or its text
-// blocks joined by newlines.
-std::string extractMessageText(const TranscriptRecord& record);
 
 struct SessionSummary
 {

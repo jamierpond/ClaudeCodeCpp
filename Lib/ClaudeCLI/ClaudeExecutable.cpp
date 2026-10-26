@@ -1,36 +1,18 @@
 #include "ClaudeExecutable.h"
-#include "ChildProcess.h"
 
-#include <eacp/Core/Utils/Files.h>
+#include <ExecutableLookup.h>
 
-#include <unistd.h>
+#include <eacp/Core/Utils/FilePath.h>
 
 namespace claudecli
 {
 namespace
 {
 constexpr auto claudeExecutableName = std::string_view {"claude"};
-constexpr auto searchPathSeparator = ':';
 
 // AI_AGENT is a convention any tool or user may set; claude's own value for
 // the processes it starts begins with this.
-constexpr auto agentVariableName = std::string_view {"AI_AGENT"};
 constexpr auto claudeAgentMarker = std::string_view {"claude-code_"};
-
-bool isExecutableFile(const std::string& path)
-{
-    return eacp::Files::isFile(path) && ::access(path.c_str(), X_OK) == 0;
-}
-
-std::string joinPath(std::string_view directory, std::string_view name)
-{
-    auto joined = std::string {directory};
-
-    if (!joined.empty() && joined.back() != '/')
-        joined += '/';
-
-    return joined + std::string {name};
-}
 
 std::vector<std::string> listInstallerDirectories(const std::string& home)
 {
@@ -38,8 +20,8 @@ std::vector<std::string> listInstallerDirectories(const std::string& home)
 
     if (!home.empty())
     {
-        directories.push_back(joinPath(home, ".local/bin"));
-        directories.push_back(joinPath(home, ".claude/local"));
+        directories.push_back((eacp::FilePath {home} / ".local/bin").str());
+        directories.push_back((eacp::FilePath {home} / ".claude/local").str());
     }
 
     directories.emplace_back("/opt/homebrew/bin");
@@ -47,92 +29,35 @@ std::vector<std::string> listInstallerDirectories(const std::string& home)
     return directories;
 }
 
-bool isSameFile(const std::string& first, const std::string& second)
+const std::vector<std::string>& getNestedSessionVariableNames()
 {
-    if (first.empty() || second.empty())
-        return false;
+    static const auto names = std::vector<std::string> {
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_PID",
+    };
 
-    auto firstPath = std::string {};
-    auto secondPath = std::string {};
-
-    if (auto resolved = ::realpath(first.c_str(), nullptr))
-    {
-        firstPath = resolved;
-        ::free(resolved);
-    }
-
-    if (auto resolved = ::realpath(second.c_str(), nullptr))
-    {
-        secondPath = resolved;
-        ::free(resolved);
-    }
-
-    return !firstPath.empty() && firstPath == secondPath;
-}
-} // namespace
-
-std::vector<std::string> splitSearchPath(std::string_view pathVariable)
-{
-    auto directories = std::vector<std::string> {};
-    auto start = std::size_t {0};
-
-    while (start <= pathVariable.size())
-    {
-        auto end = pathVariable.find(searchPathSeparator, start);
-
-        if (end == std::string_view::npos)
-            end = pathVariable.size();
-
-        auto directory = pathVariable.substr(start, end - start);
-
-        if (!directory.empty())
-            directories.emplace_back(directory);
-
-        start = end + 1;
-    }
-
-    return directories;
-}
-
-ExecutableSearch makeExecutableSearch(const Environment& environment)
-{
-    auto search = ExecutableSearch {};
-    search.pathDirectories =
-        splitSearchPath(findEnvironmentValue(environment, "PATH"));
-    search.homeDirectory = findEnvironmentValue(environment, "HOME");
-    return search;
+    return names;
 }
 
 std::vector<std::string>
     listClaudeExecutableCandidates(const ExecutableSearch& search)
 {
-    auto candidates = std::vector<std::string> {};
     auto directories = search.pathDirectories;
 
     for (auto& directory: listInstallerDirectories(search.homeDirectory))
         directories.push_back(std::move(directory));
 
-    for (const auto& directory: directories)
-    {
-        auto candidate = joinPath(directory, claudeExecutableName);
-
-        if (!isExecutableFile(candidate))
-            continue;
-
-        if (isSameFile(candidate, search.excludedExecutable))
-            continue;
-
-        auto isListed = false;
-
-        for (const auto& listed: candidates)
-            isListed = isListed || listed == candidate;
-
-        if (!isListed)
-            candidates.push_back(candidate);
-    }
-
-    return candidates;
+    return executablelookup::findExecutables(
+        claudeExecutableName, directories, search.excludedExecutable);
 }
+} // namespace
 
 std::optional<std::string> resolveClaudeExecutable(const ExecutableSearch& search)
 {
@@ -157,39 +82,22 @@ ClaudeVersion parseClaudeVersion(std::string_view versionOutput)
 
 std::optional<ClaudeVersion> readClaudeVersion(const ClaudeLaunch& launch)
 {
-    auto result = runCapturingOutput(makeChildProcessOptions(launch, {"--version"}));
+    auto result = eacp::Processes::run(makeProcessOptions(launch, {"--version"}));
 
-    if (!result.hasExited || result.exitCode != 0 || result.output.empty())
+    if (!result.exited || result.exitCode != 0 || result.output.empty())
         return std::nullopt;
 
     return parseClaudeVersion(result.output);
 }
 
-const std::vector<std::string>& getNestedSessionVariableNames()
+std::vector<std::string>
+    listNestedSessionVariables(std::string_view agentVariableValue)
 {
-    static const auto names = std::vector<std::string> {
-        "CLAUDECODE",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CODE_CHILD_SESSION",
-        "CLAUDE_CODE_SESSION_ATTENDED",
-        "CLAUDE_CODE_EXECPATH",
-        "CLAUDE_CODE_MESSAGING_SOCKET",
-        "CLAUDE_CODE_MESSAGING_TOKEN",
-        "CLAUDE_PID",
-    };
+    auto names = getNestedSessionVariableNames();
+
+    if (agentVariableValue.starts_with(claudeAgentMarker))
+        names.emplace_back(agentVariableName);
 
     return names;
-}
-
-Environment buildChildEnvironment(const Environment& parentEnvironment)
-{
-    auto removed = getNestedSessionVariableNames();
-    auto agent = findEnvironmentValue(parentEnvironment, agentVariableName);
-
-    if (agent.starts_with(claudeAgentMarker))
-        removed.emplace_back(agentVariableName);
-
-    return removeEnvironmentVariables(parentEnvironment, removed);
 }
 } // namespace claudecli

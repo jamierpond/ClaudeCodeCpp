@@ -4,6 +4,8 @@
 
 #include "Choices.h"
 
+#include <CommandLine.h>
+
 #include <Miro/Reflect.h>
 
 #include <optional>
@@ -13,36 +15,9 @@
 
 namespace claudecli
 {
-// An option whose value may be left off: `--resume` or `--resume <id>`.
-template <typename Value>
-struct FlagWithOptionalValue
-{
-    bool isPresent = false;
-    std::optional<Value> value;
-
-    MIRO_REFLECT(isPresent, value)
-};
-
-enum class ArgumentKind
-{
-    option,
-    positional,
-    subcommand,
-    separator,
-    passthrough
-};
-
-// One run of argv as claude reads it: an option with its values, an
-// operand, a subcommand name, `--`, or something claude-cpp does not know,
-// kept for claude to judge.
-struct ArgumentToken
-{
-    ArgumentKind kind = ArgumentKind::positional;
-    std::vector<std::string> optionNames;
-    std::vector<std::string> original;
-
-    MIRO_REFLECT(kind, optionNames, original)
-};
+using commandline::ArgumentKind;
+using commandline::ArgumentToken;
+using commandline::FlagWithOptionalValue;
 
 // `claude mcp`, `claude plugin marketplace`: a name that only holds
 // subcommands, given without one (or with `help`).

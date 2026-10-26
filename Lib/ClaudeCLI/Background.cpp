@@ -1,5 +1,4 @@
 #include "Background.h"
-#include "ChildProcess.h"
 
 #include <regex>
 
@@ -11,17 +10,17 @@ constexpr auto backgroundStartPattern =
     "backgrounded \xC2\xB7 ([0-9a-f]{8}) \xC2\xB7 ([^\\r\\n]*)";
 constexpr auto shortIdGroup = 1;
 constexpr auto nameGroup = 2;
-} // namespace
 
 CommandOutput runCommandCapturingOutput(const ClaudeLaunch& launch,
                                         const std::vector<std::string>& arguments)
 {
-    auto result = runCapturingOutput(makeChildProcessOptions(launch, arguments));
-    return {result.hasLaunched,
+    auto result = eacp::Processes::run(makeProcessOptions(launch, arguments));
+    return {result.launched,
             result.exitCode,
             std::move(result.output),
             std::move(result.errorOutput)};
 }
+} // namespace
 
 std::optional<BackgroundStartLine>
     parseBackgroundStartOutput(std::string_view output)
@@ -110,14 +109,9 @@ CommandOutput respawnBackgroundSession(const ClaudeLaunch& launch,
     return runCommandCapturingOutput(launch, toArguments(command));
 }
 
-PtyOptions makeAttachOptions(const ClaudeLaunch& launch,
-                             const AttachCommand& command)
+pty::PtyOptions makeAttachOptions(const ClaudeLaunch& launch,
+                                  const AttachCommand& command)
 {
-    auto options = PtyOptions {};
-    options.executable = launch.executable;
-    options.arguments = toArguments(command);
-    options.workingDirectory = launch.workingDirectory;
-    options.environment = launch.environment;
-    return options;
+    return makePtyOptions(launch, toArguments(command));
 }
 } // namespace claudecli

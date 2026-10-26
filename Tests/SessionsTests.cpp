@@ -36,10 +36,8 @@ auto tLongNames = test("Sessions/long project names get claude's hash") = []
 
 auto tConfigDirectory = test("Sessions/config directory from the environment") = []
 {
-    check(resolveClaudeConfigDirectory({{"HOME", "/home/a"}}) == "/home/a/.claude");
-    check(resolveClaudeConfigDirectory(
-              {{"HOME", "/home/a"}, {"CLAUDE_CONFIG_DIR", "/c"}})
-          == "/c");
+    check(resolveClaudeConfigDirectory("", "/home/a") == "/home/a/.claude");
+    check(resolveClaudeConfigDirectory("/c", "/home/a") == "/c");
 };
 
 auto tTranscript = test("Sessions/a transcript sample") = []
@@ -61,7 +59,9 @@ auto tTranscript = test("Sessions/a transcript sample") = []
 
 auto tListSessions = test("Sessions/listing a project's sessions") = []
 {
-    auto root = eacp::FilePath::tempDirectory().str() + "/ClaudeCLITests-sessions";
+    auto root = eacp::Files::nonexistentChild(
+                    eacp::FilePath::tempDirectory(), "ClaudeCLITests-sessions", "")
+                    .str();
     eacp::Files::removeAll(root);
     auto project = std::string {"/work/demo"};
     auto directory = getProjectTranscriptDirectory(root, project);

@@ -1,5 +1,7 @@
 #include "Pty.h"
 
+#include <eacp/Core/Threads/Thread.h>
+
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -7,7 +9,6 @@
 #include <csignal>
 #include <cstring>
 #include <mutex>
-#include <thread>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -22,7 +23,7 @@
 #include <pty.h>
 #endif
 
-namespace claudecli
+namespace pty
 {
 namespace
 {
@@ -70,7 +71,18 @@ std::unique_ptr<LaunchStrings> prepareLaunchStrings(const PtyOptions& options)
     for (const auto& argument: options.arguments)
         strings->argumentStrings.push_back(argument);
 
-    strings->environmentStrings = formatEnvironmentEntries(options.environment);
+    auto environmentOptions = eacp::Processes::ProcessOptions {};
+    environmentOptions.removedEnvironment =
+        eacp::Vector<std::string> {options.removedEnvironment};
+    environmentOptions.environment =
+        eacp::Vector<eacp::Processes::EnvironmentVariable> {options.environment};
+
+    for (const auto& entry:
+         eacp::Processes::makeChildEnvironment(environmentOptions))
+    {
+        strings->environmentStrings.push_back(entry);
+    }
+
     strings->argumentPointers = makePointerArray(strings->argumentStrings);
     strings->environmentPointers = makePointerArray(strings->environmentStrings);
     return strings;
@@ -755,11 +767,6 @@ int convertWaitStatusToExitCode(int waitStatus)
     return waitStatus;
 }
 
-bool isPseudoTerminalSupported()
-{
-    return true;
-}
-
 int runAttached(const PtyOptions& options)
 {
     auto host = AttachedHost {options};
@@ -781,7 +788,7 @@ struct PtySession::Native
             return;
 
         child = *started;
-        reader = std::thread {[this] { readUntilExit(); }};
+        reader.start([this] { readUntilExit(); });
     }
 
     ~Native()
@@ -797,7 +804,7 @@ struct PtySession::Native
             }
         }
 
-        if (reader.joinable())
+        if (reader.isJoinable())
             reader.join();
 
         if (child.masterDescriptor >= 0)
@@ -857,7 +864,7 @@ struct PtySession::Native
     PtyOptions options;
     std::function<void(std::string_view)> onOutput;
     PseudoTerminalChild child;
-    std::thread reader;
+    eacp::Threads::Thread reader;
     std::mutex mutex;
     std::condition_variable exited;
     std::optional<int> exitCode;
@@ -917,4 +924,4 @@ std::optional<int> PtySession::waitFor(int milliseconds)
 
     return native->waitFor(milliseconds);
 }
-} // namespace claudecli
+} // namespace pty

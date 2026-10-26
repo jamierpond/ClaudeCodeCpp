@@ -1,50 +1,19 @@
 #include "Headless.h"
-#include "ChildProcess.h"
-#include "LineSplitter.h"
+
+#include <LineSplitter.h>
 
 #include <eacp/Core/Threads/EventLoop.h>
 
-#include <atomic>
-#include <map>
-#include <mutex>
-#include <random>
-#include <set>
-#include <thread>
+#include <eacp/Core/Threads/Thread.h>
 
-#include <unistd.h>
+#include <map>
+#include <set>
 
 namespace claudecli
 {
 namespace
 {
-constexpr auto requestIdSuffixDigits = 8;
-constexpr auto hexadecimalDigits = std::string_view {"0123456789abcdef"};
-constexpr auto hexadecimalBase = 16;
 constexpr auto unsupportedRequestError = "Unsupported control request subtype: ";
-
-std::string makeRandomHexSuffix()
-{
-    static auto generator = std::mt19937 {std::random_device {}()};
-    auto distribution = std::uniform_int_distribution<int> {0, hexadecimalBase - 1};
-    auto suffix = std::string {};
-
-    for (auto digit = 0; digit < requestIdSuffixDigits; ++digit)
-    {
-        suffix +=
-            hexadecimalDigits[static_cast<std::size_t>(distribution(generator))];
-    }
-
-    return suffix;
-}
-
-std::string ensureLineEnd(std::string line)
-{
-    if (line.empty() || line.back() != '\n')
-        line += '\n';
-
-    return line;
-}
-} // namespace
 
 std::vector<std::string> buildHeadlessArguments(const HeadlessOptions& options)
 {
@@ -67,6 +36,58 @@ std::vector<std::string> buildHeadlessArguments(const HeadlessOptions& options)
     return arguments;
 }
 
+std::vector<std::string> buildPrintArguments(const PrintOptions& options)
+{
+    auto arguments = std::vector<std::string> {
+        "-p", "--output-format", std::string {getSpelling(options.outputFormat)}};
+
+    for (const auto& argument: options.arguments)
+        arguments.push_back(argument);
+
+    arguments.emplace_back("--");
+    arguments.push_back(options.prompt);
+    return arguments;
+}
+
+std::optional<ResultMessage> findResultInJsonOutput(std::string_view output)
+{
+    auto value = Miro::JSON {};
+
+    try
+    {
+        value = Miro::Json::parse(output);
+    }
+    catch (const Miro::Json::Error&)
+    {
+        return std::nullopt;
+    }
+
+    auto candidates = std::vector<Miro::JSON> {};
+
+    if (value.isArray())
+    {
+        for (const auto& element: value.asArray())
+            candidates.push_back(element);
+    }
+    else
+    {
+        candidates.push_back(value);
+    }
+
+    auto found = std::optional<ResultMessage> {};
+
+    for (const auto& candidate: candidates)
+    {
+        auto message = parseMessage(candidate);
+
+        if (auto result = std::get_if<ResultMessage>(&message))
+            found = *result;
+    }
+
+    return found;
+}
+} // namespace
+
 struct HeadlessSession::Native : std::enable_shared_from_this<Native>
 {
     explicit Native(HeadlessOptions optionsToUse)
@@ -79,46 +100,35 @@ struct HeadlessSession::Native : std::enable_shared_from_this<Native>
         if (process)
             process->kill();
 
-        if (!exitWatcher.joinable())
-            return;
-
-        // The watcher can hold the last reference when the session goes
-        // away while it reports the exit; it cannot join itself.
-        if (exitWatcher.get_id() == std::this_thread::get_id())
-            exitWatcher.detach();
-        else
+        if (exitWatcher.isJoinable())
             exitWatcher.join();
     }
 
     Native(const Native&) = delete;
     Native& operator=(const Native&) = delete;
 
+    // Only the main thread ever holds a strong reference: the reader and the
+    // exit watcher post what they see through weak ones, so the session is
+    // never destroyed on (and never has to join) one of its own threads.
     bool start()
     {
-        auto childOptions =
-            makeChildProcessOptions(options.launch, buildHeadlessArguments(options));
-        auto errorDescriptor = std::optional<int> {};
-
-        if (options.standardErrorDescriptor)
-        {
-            errorDescriptor =
-                duplicateDescriptorForChild(*options.standardErrorDescriptor);
-        }
-
-        childOptions.standardErrorDescriptor = errorDescriptor;
+        auto processOptions =
+            makeProcessOptions(options.launch, buildHeadlessArguments(options));
+        processOptions.inheritErrorOutput = options.inheritsErrorOutput;
 
         auto weakSelf = weak_from_this();
-        childOptions.onOutput = [weakSelf](std::string_view chunk)
+        processOptions.onOutput = [weakSelf](std::string_view chunk)
         {
-            if (auto self = weakSelf.lock())
-                self->receiveChunk(chunk);
+            eacp::Threads::callAsync(
+                [weakSelf, bytes = std::string {chunk}]
+                {
+                    if (auto self = weakSelf.lock())
+                        self->receiveChunk(bytes);
+                });
         };
 
-        process = std::make_unique<eacp::Processes::Process>(
-            makeProcessOptions(childOptions));
-
-        if (errorDescriptor)
-            ::close(*errorDescriptor);
+        process =
+            std::make_unique<eacp::Processes::Process>(std::move(processOptions));
 
         if (!process->launched())
         {
@@ -127,47 +137,24 @@ struct HeadlessSession::Native : std::enable_shared_from_this<Native>
         }
 
         options.onTrace("headless: started pid " + std::to_string(process->id()));
-        exitWatcher = std::thread {[weakSelf, launched = process.get()]
-                                   {
-                                       auto exitCode = launched->wait();
-
-                                       if (auto self = weakSelf.lock())
-                                           self->receiveExit(exitCode);
-                                   }};
+        exitWatcher.start(
+            [weakSelf, launched = process.get()]
+            {
+                auto exitCode = launched->wait();
+                eacp::Threads::callAsync(
+                    [weakSelf, exitCode]
+                    {
+                        if (auto self = weakSelf.lock())
+                            self->handleExit(exitCode);
+                    });
+            });
         return true;
     }
 
-    // Reader thread.
     void receiveChunk(std::string_view chunk)
     {
-        for (auto& line: splitter.appendChunk(chunk))
-            postLine(std::move(line));
-    }
-
-    // Exit watcher thread; every chunk has been read by now.
-    void receiveExit(int exitCode)
-    {
-        if (auto line = splitter.takeUnterminatedLine())
-            postLine(std::move(*line));
-
-        auto weakSelf = weak_from_this();
-        eacp::Threads::callAsync(
-            [weakSelf, exitCode]
-            {
-                if (auto self = weakSelf.lock())
-                    self->handleExit(exitCode);
-            });
-    }
-
-    void postLine(std::string completeLine)
-    {
-        auto weakSelf = weak_from_this();
-        eacp::Threads::callAsync(
-            [weakSelf, line = std::move(completeLine)]
-            {
-                if (auto self = weakSelf.lock())
-                    self->handleLine(line);
-            });
+        for (const auto& line: splitter.appendChunk(chunk))
+            handleLine(line);
     }
 
     void handleLine(const std::string& line)
@@ -309,8 +296,7 @@ struct HeadlessSession::Native : std::enable_shared_from_this<Native>
     eacp::Threads::Async<ControlResponseMessage>
         sendRequest(const ControlRequest& request)
     {
-        auto id =
-            "req_" + std::to_string(++requestCounter) + "_" + makeRandomHexSuffix();
+        auto id = makeRequestId(++requestCounter);
         auto promise = eacp::Threads::AsyncPromise<ControlResponseMessage> {};
         pendingRequests.emplace(id, promise);
         writeLine(formatControlRequestLine(id, request));
@@ -327,6 +313,9 @@ struct HeadlessSession::Native : std::enable_shared_from_this<Native>
 
     void handleExit(int exitCode)
     {
+        if (auto line = splitter.takeUnterminatedLine())
+            handleLine(*line);
+
         options.onTrace("headless: exit " + std::to_string(exitCode));
         errorOutput = process->errorOutput();
         finalExitCode = exitCode;
@@ -347,8 +336,8 @@ struct HeadlessSession::Native : std::enable_shared_from_this<Native>
     // Empty once the session object is gone and only queued work remains.
     std::optional<std::reference_wrapper<HeadlessSession>> owner;
     std::unique_ptr<eacp::Processes::Process> process;
-    std::thread exitWatcher;
-    LineSplitter splitter;
+    eacp::Threads::Thread exitWatcher;
+    textlines::LineSplitter splitter;
     std::map<std::string, eacp::Threads::AsyncPromise<ControlResponseMessage>>
         pendingRequests;
     std::set<std::string> openPermissionRequests;
@@ -386,7 +375,7 @@ void HeadlessSession::send(const OutgoingUserMessage& message)
 
 void HeadlessSession::sendLine(std::string line)
 {
-    native->writeLine(ensureLineEnd(std::move(line)));
+    native->writeLine(textlines::terminateLine(std::move(line)));
 }
 
 void HeadlessSession::sendRawBytes(const std::string& bytes)
@@ -434,64 +423,11 @@ std::string HeadlessSession::getErrorOutput() const
     return native->errorOutput;
 }
 
-std::vector<std::string> buildPrintArguments(const PrintOptions& options)
-{
-    auto arguments = std::vector<std::string> {
-        "-p", "--output-format", std::string {getSpelling(options.outputFormat)}};
-
-    for (const auto& argument: options.arguments)
-        arguments.push_back(argument);
-
-    arguments.emplace_back("--");
-    arguments.push_back(options.prompt);
-    return arguments;
-}
-
-std::optional<ResultMessage> findResultInJsonOutput(std::string_view output)
-{
-    auto value = Miro::JSON {};
-
-    try
-    {
-        value = Miro::Json::parse(output);
-    }
-    catch (const Miro::Json::Error&)
-    {
-        return std::nullopt;
-    }
-
-    auto candidates = std::vector<Miro::JSON> {};
-
-    if (value.isArray())
-    {
-        for (const auto& element: value.asArray())
-            candidates.push_back(element);
-    }
-    else
-    {
-        candidates.push_back(value);
-    }
-
-    auto found = std::optional<ResultMessage> {};
-
-    for (const auto& candidate: candidates)
-    {
-        auto message = parseMessage(candidate);
-
-        if (auto result = std::get_if<ResultMessage>(&message))
-            found = *result;
-    }
-
-    return found;
-}
-
 eacp::Threads::Async<PrintResult> runPrint(const PrintOptions& options)
 {
-    auto childOptions =
-        makeChildProcessOptions(options.launch, buildPrintArguments(options));
-
     auto promise = eacp::Threads::AsyncPromise<PrintResult> {};
-    auto running = eacp::Processes::runAsync(makeProcessOptions(childOptions));
+    auto running = eacp::Processes::runAsync(
+        makeProcessOptions(options.launch, buildPrintArguments(options)));
     auto outputFormat = options.outputFormat;
 
     running.then(

@@ -3,7 +3,7 @@
 #include <NanoTest/NanoTest.h>
 
 using namespace nano;
-using namespace claudecli;
+using namespace textlines;
 
 auto tWholeLines = test("LineSplitter/lines across chunk boundaries") = []
 {
@@ -47,4 +47,11 @@ auto tEmptyLines = test("LineSplitter/empty lines are lines") = []
 {
     auto splitter = LineSplitter {};
     check(splitter.appendChunk("\n\n") == std::vector<std::string> {"", ""});
+};
+
+auto tTerminate = test("LineSplitter/terminating a line") = []
+{
+    check(terminateLine("a") == "a\n");
+    check(terminateLine("a\n") == "a\n");
+    check(terminateLine("") == "\n");
 };

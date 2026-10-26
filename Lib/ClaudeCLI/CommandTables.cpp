@@ -4,7 +4,7 @@
 
 namespace claudecli
 {
-using namespace parsing;
+using namespace commandline;
 
 const CommandSpec<SessionCommand>& getSessionCommandSpec()
 {

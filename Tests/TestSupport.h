@@ -1,23 +1,13 @@
 #pragma once
 
-#include <Environment.h>
-
 #include <eacp/Core/Utils/Files.h>
 
 #include <string>
 #include <string_view>
 #include <vector>
 
-extern char** environ;
-
 namespace testsupport
 {
-// Tests are an edge too: they read the real environment and pass it in.
-inline claudecli::Environment readProcessEnvironment()
-{
-    return claudecli::parseEnvironmentBlock(environ);
-}
-
 inline std::string getGoldenPath(std::string_view name)
 {
     return std::string {CLAUDECLI_GOLDEN_DIR} + "/" + std::string {name};

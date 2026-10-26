@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace claudecli
+namespace pty
 {
 namespace
 {
@@ -15,11 +15,6 @@ constexpr auto unsupportedMessage =
 int convertWaitStatusToExitCode(int waitStatus)
 {
     return waitStatus;
-}
-
-bool isPseudoTerminalSupported()
-{
-    return false;
 }
 
 int runAttached(const PtyOptions&)
@@ -69,4 +64,4 @@ std::optional<int> PtySession::waitFor(int)
 {
     return unsupportedExitCode;
 }
-} // namespace claudecli
+} // namespace pty

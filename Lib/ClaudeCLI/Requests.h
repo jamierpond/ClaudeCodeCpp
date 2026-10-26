@@ -231,6 +231,10 @@ using ControlRequest = std::variant<InitializeRequest,
                                     EndSessionRequest,
                                     CustomControlRequest>;
 
+// "req_<counter>_<8 random hex digits>", the form the SDKs use; any unique
+// string would do.
+std::string makeRequestId(int counter);
+
 std::string getControlRequestSubtype(const ControlRequest& request);
 
 Miro::JSON makeControlRequestBody(const ControlRequest& request);

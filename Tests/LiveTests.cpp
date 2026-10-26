@@ -2,8 +2,9 @@
 // cents. Not part of `just test`; build with -DCLAUDECLI_LIVE_TESTS=ON.
 
 #include <Background.h>
-#include <ChildProcess.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <ClaudeExecutable.h>
+#include <ExecutableLookup.h>
 #include <Headless.h>
 
 #include <eacp/Core/Utils/Files.h>
@@ -13,8 +14,6 @@
 using namespace nano;
 using namespace claudecli;
 
-extern char** environ;
-
 namespace
 {
 constexpr auto turnTimeout = eacp::Time::MS {120000};
@@ -23,17 +22,22 @@ constexpr auto denialMessage = std::string_view {"Denied by ClaudeCLILiveTests"}
 
 ClaudeLaunch makeLiveLaunch()
 {
-    auto environment = parseEnvironmentBlock(environ);
-    auto executable = resolveClaudeExecutable(makeExecutableSearch(environment));
+    auto search = ExecutableSearch {};
+    search.pathDirectories =
+        executablelookup::splitSearchPath(eacp::getEnvValue("PATH"));
+    search.homeDirectory = eacp::getEnvValue("HOME");
+    auto executable = resolveClaudeExecutable(search);
     check(executable.has_value());
 
-    auto directory = eacp::FilePath::tempDirectory().str() + "/ClaudeCLILiveTests";
+    auto directory = eacp::FilePath::tempDirectory() / "ClaudeCLILiveTests";
     eacp::Files::createDirectories(directory);
 
-    return {executable.value_or(""),
-            directory,
-            buildChildEnvironment(environment),
-            environment};
+    auto launch = ClaudeLaunch {};
+    launch.executable = executable.value_or("");
+    launch.workingDirectory = directory.str();
+    launch.removedEnvironment =
+        listNestedSessionVariables(eacp::getEnvValue(agentVariableName));
+    return launch;
 }
 
 HeadlessOptions makeLiveSessionOptions()

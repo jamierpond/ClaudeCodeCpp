@@ -7,16 +7,16 @@
 #include <chrono>
 #include <csignal>
 #include <mutex>
-#include <thread>
+#include <eacp/Core/Utils/Time.h>
 #include <unistd.h>
 
 using namespace nano;
-using namespace claudecli;
+using namespace pty;
 
 namespace
 {
 constexpr auto outputTimeout = std::chrono::seconds {10};
-constexpr auto pollInterval = std::chrono::milliseconds {10};
+constexpr auto pollIntervalMilliseconds = 10;
 constexpr auto exitTimeoutMilliseconds = 10000;
 constexpr auto scriptExitCode = 7;
 constexpr auto firstSize = TerminalSize {33, 101};
@@ -47,7 +47,7 @@ public:
                     return true;
             }
 
-            std::this_thread::sleep_for(pollInterval);
+            eacp::Time::sleepMS(pollIntervalMilliseconds);
         }
 
         return false;

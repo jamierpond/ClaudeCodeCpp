@@ -13,30 +13,65 @@ commit or merge; Jamie does.
 
 ## Architecture
 
-`claude-cpp` reads the environment, resolves the real `claude` binary
-(`ClaudeExecutable`), removes the variables that make claude think it is
-nested in another session, parses argv into a typed command
-(`Commands.h`, generated from `Tools/CommandSpecs.py`; unknown options are
-kept in place as passthrough) and hands it to `runClaudeCommandLine`
-(`Passthrough`), which picks one channel: claude's own TUI through the
-pseudo-terminal host (`Pty`), `-p` through a stream-json `HeadlessSession`
-with claude's stdout rebuilt from it (`PrintOutput`), or claude on our own
-stdio for everything else, the background family included (`Background` is
-library API that captures and parses). argv
-always reaches claude exactly as typed. The attached path is a plain `poll`
-loop on the main thread, not eacp's loop: it only moves bytes between three
-file descriptors and must add no latency, and signals arrive on a self-pipe
-in the same loop. The headless path runs under `eacp::Apps::run`, because
-eacp's `Process` delivers output on reader threads and `HeadlessSession`
-hands every callback to the main thread. eacp's `Process` can add
-environment variables but not remove them, so children are started
-through `/usr/bin/env -u NAME …` (`ChildProcess`); the environment itself is
-read only in `Main.cpp` and passed down in `ClaudeLaunch`. In the
-pseudo-terminal, a supervisor process leads the session and runs claude in
-its own process group, as a shell would, so Ctrl-Z can stop it.
+`Lib/` holds small generic libraries that know nothing about claude, each
+with its own tests, and `ClaudeCLI`, the only one that does (DiffView's
+layout):
+
+| Library | What it is |
+| --- | --- |
+| `TextLines` | `LineSplitter`: pipe reads into whole lines; `terminateLine` |
+| `JavaScriptText` | text as JavaScript makes it: Number#toString, toString(base), UTF-16 units, the `(h << 5) - h` string hash, removing one member from compact JSON |
+| `JsonFields` | loose reads of Miro values (missing or mistyped is empty) |
+| `ExecutableLookup` | splitting PATH, finding executables by name |
+| `CommandLine` | a commander.js-compatible parser: one flat options struct per command, passthrough of unknown options, exact round trip |
+| `Pty` | the pseudo-terminal host (`runAttached`, `PtySession`) and `runInForeground` |
+| `ClaudeCLI` | claude's commands, stream-json protocol, headless sessions, background sessions, transcripts, and `runClaudeCommandLine` |
+
+`claude-cpp`'s `Main.cpp` reads the environment (`eacp::getEnv`, one variable
+at a time), resolves the real `claude`, decides which of our variables claude
+must not see (the nesting markers), and hands argv to `runClaudeCommandLine`
+(`Passthrough`). That parses it into a typed command (`Commands.h`, generated
+from `Tools/CommandSpecs.py`) and picks one channel: claude's own TUI on a
+pseudo-terminal, `-p` through a stream-json `HeadlessSession` with claude's
+stdout rebuilt from it (`PrintOutput`), or claude on our own stdio for
+everything else, the background family included. argv reaches claude exactly
+as typed.
+
+The attached path is a plain `poll` loop on the main thread, not eacp's loop:
+it only moves bytes between three descriptors and must add no latency, and
+signals arrive on a self-pipe in the same loop. In the pseudo-terminal a
+supervisor process leads the session and runs claude in its own process
+group, as a shell would, so Ctrl-Z can stop it. The headless path runs under
+`eacp::Apps::run`: eacp's `Process` delivers output on reader threads and
+`HeadlessSession` hands every callback to the main thread.
+
+Children are started with `eacp::Processes::Process`, using two options this
+repo added to eacp (`removedEnvironment`, `inheritErrorOutput`) and
+`makeChildEnvironment` for the pseudo-terminal's own `execve`. They are on the
+eacp branch `jp/process-child-environment`; the justfile builds against the
+worktree `~/projects/eacp-process-child-environment` (`just
+eacp_source=<path> …` to change it). Once that branch is merged, the eacp pin
+in `CMakeLists.txt` moves to the merged sha and `eacp_source` goes.
 
 When claude gains a flag or a subcommand, add it to `Tools/CommandSpecs.py`
 and run `just generate`; until then it still works, as passthrough.
+
+### What eacp provides, and what is kept beside it
+
+- `Lib/CommandLine` stays although eacp has `App/Args.h`: claude's command
+  line must be read by commander.js's exact rules, unknown options kept in
+  place, and rendered back byte for byte; Args rejects unknown options and
+  answers `--help` itself. claude-cpp's own `--claude-cpp-trace` is parsed
+  with Args, after it is taken out of claude's arguments.
+- `Lib/Pty` stays: eacp's `Process` has pipes only.
+- The trace is written with `Files::appendFile`, not `LOG`: `LOG` writes to
+  stdout, which is claude's output.
+- `-p` output is written with `fwrite`, not `Console::print`: `print` adds a
+  newline and claude's text-mode errors end without one.
+- `ExecutableLookup` uses `access(2)` and `std::filesystem::equivalent`: eacp's
+  `Files` has no executable-bit query and `FilePath` compares text, not files.
+- `Pty-Posix.cpp`, the PtyTests and the eacp-level pieces use raw descriptors,
+  `poll` and signals: that is what a pseudo-terminal is.
 
 ## Code style
 

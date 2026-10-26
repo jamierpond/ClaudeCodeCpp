@@ -9,5 +9,5 @@ if (APPLE)
             "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
 endif ()
 
-target_link_libraries(ClaudeCpp PRIVATE ClaudeCLI)
+target_link_libraries(ClaudeCpp PRIVATE ClaudeCLI ExecutableLookup)
 set_strict_warnings_level(ClaudeCpp)

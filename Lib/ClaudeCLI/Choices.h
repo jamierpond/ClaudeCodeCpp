@@ -1,5 +1,7 @@
 #pragma once
 
+#include <CommandLine.h>
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -173,3 +175,18 @@ template <>
 std::optional<ValidationProfile>
     findChoice<ValidationProfile>(std::string_view spelling);
 } // namespace claudecli
+
+template <typename Choice>
+    requires requires(Choice value) { claudecli::getSpelling(value); }
+struct commandline::ChoiceSpellings<Choice>
+{
+    static std::optional<Choice> find(std::string_view spelling)
+    {
+        return claudecli::findChoice<Choice>(spelling);
+    }
+
+    static std::string_view spell(Choice value)
+    {
+        return claudecli::getSpelling(value);
+    }
+};

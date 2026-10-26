@@ -1,7 +1,9 @@
-#include <Environment.h>
 #include <ClaudeExecutable.h>
+#include <ExecutableLookup.h>
 #include <Passthrough.h>
 
+#include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Files.h>
 
 #include <cstdio>
@@ -10,78 +12,83 @@
 #include <unistd.h>
 #include <vector>
 
-extern char** environ;
-
 namespace
 {
 constexpr auto traceOption = std::string_view {"--claude-cpp-trace"};
 constexpr auto claudeNotFoundExitCode = 127;
 
-struct TraceRequest
+struct SplitCommandLine
 {
     std::vector<std::string> claudeArguments;
-    std::optional<std::string> tracePath;
+    eacp::Vector<std::string> ownArguments;
 };
 
-// The one option of our own: taken out before claude sees the command line.
-TraceRequest extractTraceOption(int argumentCount, char* argumentValues[])
+// Our one option comes out before claude sees the command line. Everything
+// else is claude's, so it never reaches Args, which would reject it.
+SplitCommandLine splitOwnArguments(int argumentCount, char* argumentValues[])
 {
-    auto request = TraceRequest {};
+    auto split = SplitCommandLine {};
     auto arguments = std::vector<std::string> {argumentValues + 1,
                                                argumentValues + argumentCount};
-    auto equalsForm = std::string {traceOption} + "=";
 
     for (std::size_t index = 0; index < arguments.size(); ++index)
     {
         const auto& argument = arguments[index];
 
-        if (argument == traceOption && index + 1 < arguments.size())
+        if (argument == traceOption)
         {
-            request.tracePath = arguments[++index];
+            split.ownArguments.add(argument);
+
+            if (index + 1 < arguments.size())
+                split.ownArguments.add(arguments[++index]);
+
             continue;
         }
 
-        if (argument.starts_with(equalsForm))
+        if (argument.starts_with(std::string {traceOption} + "="))
         {
-            request.tracePath = argument.substr(equalsForm.size());
+            split.ownArguments.add(argument);
             continue;
         }
 
-        request.claudeArguments.push_back(argument);
+        split.claudeArguments.push_back(argument);
     }
 
-    return request;
+    return split;
 }
 
 std::function<void(std::string_view)>
-    makeTraceWriter(const std::optional<std::string>& tracePath)
+    makeTraceWriter(const std::optional<eacp::FilePath>& tracePath)
 {
     if (!tracePath)
         return [](std::string_view) {};
 
-    auto path = eacp::FilePath {*tracePath};
-    return [path](std::string_view line)
+    return [path = *tracePath](std::string_view line)
     { eacp::Files::appendFile(path, std::string {line} + "\n"); };
 }
 
-claudecli::Environment readOwnEnvironment()
+claudecli::ExecutableSearch makeExecutableSearch()
 {
-    return claudecli::parseEnvironmentBlock(environ);
-}
-
-std::string readOwnExecutablePath()
-{
-    return eacp::Files::executablePath().str();
+    auto search = claudecli::ExecutableSearch {};
+    search.pathDirectories =
+        executablelookup::splitSearchPath(eacp::getEnvValue("PATH"));
+    search.homeDirectory = eacp::getEnvValue("HOME");
+    search.excludedExecutable = eacp::Files::executablePath().str();
+    return search;
 }
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    auto trace = extractTraceOption(argc, argv);
-    auto environment = readOwnEnvironment();
-    auto search = claudecli::makeExecutableSearch(environment);
-    search.excludedExecutable = readOwnExecutablePath();
-    auto executable = claudecli::resolveClaudeExecutable(search);
+    auto split = splitOwnArguments(argc, argv);
+    auto tracePath = std::optional<eacp::FilePath> {};
+    auto ownOptions = eacp::Args::Parser {"claude-cpp"};
+    ownOptions.option(traceOption, tracePath, "append a trace of every message to");
+
+    if (auto exitCode = ownOptions.exitCodeFor(ownOptions.parse(split.ownArguments)))
+        return *exitCode;
+
+    auto executable = claudecli::resolveClaudeExecutable(makeExecutableSearch());
 
     if (!executable)
     {
@@ -92,13 +99,13 @@ int main(int argc, char* argv[])
 
     auto request = claudecli::PassthroughRequest {};
     request.launch.executable = *executable;
-    request.launch.environment = claudecli::buildChildEnvironment(environment);
-    request.launch.ownEnvironment = environment;
-    request.arguments = trace.claudeArguments;
+    request.launch.removedEnvironment = claudecli::listNestedSessionVariables(
+        eacp::getEnvValue(claudecli::agentVariableName));
+    request.arguments = split.claudeArguments;
     request.terminals = {::isatty(STDIN_FILENO) == 1,
                          ::isatty(STDOUT_FILENO) == 1,
                          ::isatty(STDERR_FILENO) == 1};
-    request.onTrace = makeTraceWriter(trace.tracePath);
+    request.onTrace = makeTraceWriter(tracePath);
     request.onTrace("claude-cpp: running " + *executable);
 
     return claudecli::runClaudeCommandLine(request);

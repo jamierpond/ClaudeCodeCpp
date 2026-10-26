@@ -1,7 +1,15 @@
 #include "LineSplitter.h"
 
-namespace claudecli
+namespace textlines
 {
+std::string terminateLine(std::string line)
+{
+    if (line.empty() || line.back() != '\n')
+        line += '\n';
+
+    return line;
+}
+
 std::vector<std::string> LineSplitter::appendChunk(std::string_view chunk)
 {
     auto lines = std::vector<std::string> {};
@@ -34,4 +42,4 @@ std::optional<std::string> LineSplitter::takeUnterminatedLine()
     pending.clear();
     return line;
 }
-} // namespace claudecli
+} // namespace textlines

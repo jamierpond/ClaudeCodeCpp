@@ -17,30 +17,6 @@ ResultMessage parseResult(std::string_view line)
 }
 } // namespace
 
-auto tJavaScriptNumbers =
-    test("PrintOutput/numbers print as JavaScript prints them") = []
-{
-    check(formatJavaScriptNumber(0.000001) == "0.000001");
-    check(formatJavaScriptNumber(0.0000001) == "1e-7");
-    check(formatJavaScriptNumber(1.5) == "1.5");
-    check(formatJavaScriptNumber(100.0) == "100");
-    check(formatJavaScriptNumber(0.1) == "0.1");
-    check(formatJavaScriptNumber(1e21) == "1e+21");
-    check(formatJavaScriptNumber(123456789012.0) == "123456789012");
-    check(formatJavaScriptNumber(2.5e-8) == "2.5e-8");
-};
-
-auto tRemoveMember = test("PrintOutput/one member removed, the rest untouched") = []
-{
-    check(removeTopLevelMember("{\"a\":1,\"b\":{\"c\":\"}\"},\"d\":[1,2]}", "b")
-          == "{\"a\":1,\"d\":[1,2]}");
-    check(removeTopLevelMember("{\"a\":1,\"b\":\"x,y\"}", "b") == "{\"a\":1}");
-    check(removeTopLevelMember("{\"b\":2,\"a\":1}", "b") == "{\"a\":1}");
-    check(removeTopLevelMember("{\"a\":{\"b\":2}}", "b") == "{\"a\":{\"b\":2}}");
-    check(removeTopLevelMember("{\"a\":\"\\\"b\\\"\"}", "b")
-          == "{\"a\":\"\\\"b\\\"\"}");
-};
-
 auto tPlan = test("PrintOutput/what the headless channel takes on") = []
 {
     auto plan = makePrintPlan(

@@ -39,13 +39,6 @@ struct PrintPlan
 std::optional<PrintPlan> makePrintPlan(const ParsedCommandLine& commandLine,
                                        const TerminalState& terminals);
 
-// The object's text without one top-level member, every other byte as it
-// was: claude's json output is its stream-json result line minus a field.
-std::string removeTopLevelMember(std::string_view objectText, std::string_view key);
-
-// JavaScript's Number#toString, which claude's messages print numbers with.
-std::string formatJavaScriptNumber(double value);
-
 // claude's text-mode line for an error result; empty for a success.
 std::string describeResultErrorForText(const ResultMessage& result,
                                        const PrintPlan& plan);

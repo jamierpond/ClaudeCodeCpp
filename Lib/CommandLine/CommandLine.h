@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Commands.h"
+#include <Miro/Reflect.h>
 
 #include <functional>
 #include <optional>
@@ -8,8 +8,49 @@
 #include <string_view>
 #include <vector>
 
-namespace claudecli::parsing
+// Command lines parsed and rebuilt by commander.js's rules (the parser Node
+// CLIs such as claude use), into a flat options struct per command, keeping
+// every argument's original spelling and position so a parse renders back
+// exactly. Options a spec does not know are kept as passthrough.
+namespace commandline
 {
+// An option whose value may be left off: `--resume` or `--resume <id>`.
+template <typename Value>
+struct FlagWithOptionalValue
+{
+    bool isPresent = false;
+    std::optional<Value> value;
+
+    MIRO_REFLECT(isPresent, value)
+};
+
+enum class ArgumentKind
+{
+    option,
+    positional,
+    subcommand,
+    separator,
+    passthrough
+};
+
+// One run of argv as the parser read it: an option with its values, an
+// operand, a subcommand name, `--`, or something not in the spec.
+struct ArgumentToken
+{
+    ArgumentKind kind = ArgumentKind::positional;
+    std::vector<std::string> optionNames;
+    std::vector<std::string> original;
+
+    MIRO_REFLECT(kind, optionNames, original)
+};
+
+// Specialised for each enum a choice option takes: how its values are
+// spelled on the command line.
+//   static std::optional<Choice> find(std::string_view spelling);
+//   static std::string_view spell(Choice value);
+template <typename Choice>
+struct ChoiceSpellings;
+
 enum class ValueArity
 {
     none,
@@ -130,7 +171,7 @@ OptionBinding<Options> bindChoice(std::vector<std::string> spellings,
                 if (!value)
                     return false;
 
-                auto choice = findChoice<Choice>(*value);
+                auto choice = ChoiceSpellings<Choice>::find(*value);
 
                 if (!choice)
                     return false;
@@ -144,8 +185,8 @@ OptionBinding<Options> bindChoice(std::vector<std::string> spellings,
 
                 if (options.*field)
                 {
-                    auto choiceSpelling =
-                        std::string {getSpelling(*(options.*field))};
+                    auto choiceSpelling = std::string {
+                        ChoiceSpellings<Choice>::spell(*(options.*field))};
                     occurrences.push_back({spelling, choiceSpelling});
                 }
 
@@ -213,7 +254,7 @@ OptionBinding<Options>
                     return true;
                 }
 
-                auto choice = findChoice<Choice>(*value);
+                auto choice = ChoiceSpellings<Choice>::find(*value);
 
                 if (!choice)
                     return false;
@@ -232,7 +273,8 @@ OptionBinding<Options>
 
                 if (option.value)
                 {
-                    auto choiceSpelling = std::string {getSpelling(*option.value)};
+                    auto choiceSpelling =
+                        std::string {ChoiceSpellings<Choice>::spell(*option.value)};
                     occurrences.push_back(
                         renderOptionalValue(spelling, choiceSpelling));
                 }
@@ -340,7 +382,7 @@ PositionalBinding<Options>
     return {false,
             [field](Options& options, const std::string& value)
             {
-                auto choice = findChoice<Choice>(value);
+                auto choice = ChoiceSpellings<Choice>::find(value);
 
                 if (!choice)
                     return false;
@@ -352,8 +394,8 @@ PositionalBinding<Options>
             {
                 if (options.*field)
                 {
-                    return std::vector<std::string> {
-                        std::string {getSpelling(*(options.*field))}};
+                    return std::vector<std::string> {std::string {
+                        ChoiceSpellings<Choice>::spell(*(options.*field))}};
                 }
 
                 return std::vector<std::string> {};
@@ -681,4 +723,4 @@ bool parseCommandArguments(const CommandSpec<Options>& spec,
 
     return false;
 }
-} // namespace claudecli::parsing
+} // namespace commandline
