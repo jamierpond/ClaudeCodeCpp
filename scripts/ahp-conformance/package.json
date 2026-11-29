@@ -1,0 +1,10 @@
+{
+  "name": "claude-agent-host-conformance",
+  "private": true,
+  "type": "module",
+  "description": "Drives claude-agent-host with Microsoft's TypeScript AHP client and checks it against the published schemas and reducers.",
+  "dependencies": {
+    "@microsoft/agent-host-protocol": "1.1.0",
+    "ajv": "8.17.1"
+  }
+}

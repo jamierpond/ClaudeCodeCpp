@@ -24,13 +24,15 @@ CPMAddPackage(
         GIT_TAG 996af8bcfe68d8c707960663c1447197ff5dd5b9
         SYSTEM YES)
 
-# Only eacp's Core is used, so its graphics stack stays unbuilt. Work against
-# a local eacp checkout with:
+# eacp is pinned to a commit of jp/develop (tag jp/develop/2026-11-27.1) for
+# Process's removedEnvironment and inheritErrorOutput, which are only there
+# until eacp #279 merges. Only eacp's Core is used, so its graphics stack stays
+# unbuilt. Work against a local eacp checkout with:
 #   cmake -B build -DCPM_eacp_SOURCE=$HOME/projects/eacp
 CPMAddPackage(
         NAME eacp
         GITHUB_REPOSITORY eyalamirmusic/eacp
-        GIT_TAG b8081e15d88b8cc3031c89bd676deb5db20a038f
+        GIT_TAG 56c9df0f05937a1738a4bf18d96cfea9b4bab106
         SYSTEM YES
         OPTIONS
             "EACP_BUILD_GRAPHICS OFF"

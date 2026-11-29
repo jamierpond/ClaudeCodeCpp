@@ -1,1 +1,2 @@
 add_subdirectory(ClaudeCpp)
+add_subdirectory(ClaudeAgentHost)

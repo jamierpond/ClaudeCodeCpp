@@ -14,8 +14,8 @@ commit or merge; Jamie does.
 ## Architecture
 
 `Lib/` holds small generic libraries that know nothing about claude, each
-with its own tests, and `ClaudeCLI`, the only one that does (DiffView's
-layout):
+with its own tests, and `ClaudeCLI` and `ClaudeAgentHost`, the only ones
+that do (DiffView's layout):
 
 | Library | What it is |
 | --- | --- |
@@ -26,6 +26,19 @@ layout):
 | `CommandLine` | a commander.js-compatible parser: one flat options struct per command, passthrough of unknown options, exact round trip |
 | `Pty` | the pseudo-terminal host (`runAttached`, `PtySession`) and `runInForeground` |
 | `ClaudeCLI` | claude's commands, stream-json protocol, headless sessions, background sessions, transcripts, and `runClaudeCommandLine` |
+| `AgentHostProtocol` | Microsoft's Agent Host Protocol 1.1.0: reflected wire types, JSON-RPC framing, reducers checked against the official fixtures, `AgentHost` (connections, channels, subscriptions, the action log and reconnect replay), `AgentHostClient` and its `ClientStateMirror`, line transports (stdio, a child process such as ssh) and, in `AgentHostWebSocket`, the WebSocket server |
+| `ClaudeAgentHost` | claude behind an `AgentHost`: `ClaudeTurnTranslator` (stream-json to chat actions), `TranscriptFollower` (transcripts to chat actions, for history and for watching terminal sessions), `SessionCatalogue` (every transcript and the running-process registry) and `ClaudeBackend` |
+
+`claude-agent-host` (`Apps/ClaudeAgentHost`) is its own app rather than a
+`claude-cpp` subcommand, because `claude-cpp` must take exactly the command
+line `claude` takes. Its `Main.cpp` reads the environment and picks the
+transport (`--stdio` or `--port`). The backend drives sessions it starts
+through `HeadlessSession` and only watches sessions whose claude runs
+elsewhere (§15 of the protocol doc says why). `just conformance` and `just
+watch-check` (`scripts/ahp-conformance`) check it with Microsoft's
+TypeScript client, the spec/v1.1.0 JSON schemas and the reference reducers;
+`Tests/Golden/AgentHostProtocol` holds the official reducer fixtures and
+version cases it is tested against.
 
 `claude-cpp`'s `Main.cpp` reads the environment (`eacp::getEnv`, one variable
 at a time), resolves the real `claude`, decides which of our variables claude
@@ -47,11 +60,10 @@ group, as a shell would, so Ctrl-Z can stop it. The headless path runs under
 
 Children are started with `eacp::Processes::Process`, using two options this
 repo added to eacp (`removedEnvironment`, `inheritErrorOutput`) and
-`makeChildEnvironment` for the pseudo-terminal's own `execve`. They are on the
-eacp branch `jp/process-child-environment`; the justfile builds against the
-worktree `~/projects/eacp-process-child-environment` (`just
-eacp_source=<path> …` to change it). Once that branch is merged, the eacp pin
-in `CMakeLists.txt` moves to the merged sha and `eacp_source` goes.
+`makeChildEnvironment` for the pseudo-terminal's own `execve`. They are on eacp's
+`jp/develop` branch until the eacp pull request that adds them (#279) merges,
+so `CMakeLists.txt` pins a commit of it (`just eacp_source=<path> …` builds
+against a local checkout instead).
 
 When claude gains a flag or a subcommand, add it to `Tools/CommandSpecs.py`
 and run `just generate`; until then it still works, as passthrough.
@@ -72,6 +84,12 @@ and run `just generate`; until then it still works, as passthrough.
   `Files` has no executable-bit query and `FilePath` compares text, not files.
 - `Pty-Posix.cpp`, the PtyTests and the eacp-level pieces use raw descriptors,
   `poll` and signals: that is what a pseudo-terminal is.
+- `AgentHostProtocol` formats ISO 8601 timestamps itself and
+  `SessionCatalogue` reads a file's wall-clock modification time with
+  `std::filesystem`: this eacp has no ISO 8601 formatting (pending in #177),
+  and `File::modificationTime` is not a wall-clock time. `claude-agent-host`
+  reads the current directory with `std::filesystem::current_path` because
+  this eacp has no `FilePath::currentDirectory`.
 
 ## Code style
 

@@ -50,3 +50,17 @@ if (CLAUDECLI_LIVE_TESTS)
             PRIVATE NanoTest NanoTestMain ClaudeCLI ExecutableLookup)
     set_strict_warnings_level(ClaudeCLILiveTests)
 endif ()
+
+add_executable(AgentHostProtocolTests AgentHostProtocolTests.cpp AgentHostTests.cpp)
+target_link_libraries(AgentHostProtocolTests PRIVATE NanoTest NanoTestMain AgentHostProtocol)
+target_compile_definitions(AgentHostProtocolTests PRIVATE
+        CLAUDECLI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Golden")
+set_strict_warnings_level(AgentHostProtocolTests)
+nano_discover_tests(AgentHostProtocolTests)
+
+add_executable(ClaudeAgentHostTests ClaudeAgentHostTests.cpp)
+target_link_libraries(ClaudeAgentHostTests PRIVATE NanoTest NanoTestMain ClaudeAgentHostLibrary)
+target_compile_definitions(ClaudeAgentHostTests PRIVATE
+        CLAUDECLI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Golden")
+set_strict_warnings_level(ClaudeAgentHostTests)
+nano_discover_tests(ClaudeAgentHostTests)

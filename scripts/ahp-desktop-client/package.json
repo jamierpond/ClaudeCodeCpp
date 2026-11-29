@@ -1,0 +1,14 @@
+{
+  "name": "claude-agent-host-desktop-client",
+  "private": true,
+  "description": "A small desktop window over Microsoft's TypeScript AHP client, for claude-agent-host.",
+  "main": "main.cjs",
+  "dependencies": {
+    "@microsoft/agent-host-protocol": "1.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.65.1"
+  }
+}

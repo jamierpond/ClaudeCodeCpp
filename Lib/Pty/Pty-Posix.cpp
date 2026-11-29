@@ -71,14 +71,13 @@ std::unique_ptr<LaunchStrings> prepareLaunchStrings(const PtyOptions& options)
     for (const auto& argument: options.arguments)
         strings->argumentStrings.push_back(argument);
 
-    auto environmentOptions = eacp::Processes::ProcessOptions {};
-    environmentOptions.removedEnvironment =
-        eacp::Vector<std::string> {options.removedEnvironment};
-    environmentOptions.environment =
+    const auto environmentOverrides =
         eacp::Vector<eacp::Processes::EnvironmentVariable> {options.environment};
+    const auto removedEnvironment =
+        eacp::Vector<std::string> {options.removedEnvironment};
 
-    for (const auto& entry:
-         eacp::Processes::makeChildEnvironment(environmentOptions))
+    for (const auto& entry: eacp::Processes::makeChildEnvironment(environmentOverrides,
+                                                                  removedEnvironment))
     {
         strings->environmentStrings.push_back(entry);
     }

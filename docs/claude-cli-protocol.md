@@ -947,3 +947,20 @@ Commands run against 2.1.310 on 2026-10-26, all with `--model haiku` or with no 
 | `ls ~/.claude/` | Layout in §7.4. |
 | Reads of the Python SDK 0.2.174 source (from the PyPI wheel, not installed or executed) | Source of all `[SRC]` tags. |
 | `strings` and byte scans of the CLI binary | Names in `[BIN]` tags. Not executed. |
+
+## 15. Watching and driving a session that runs in a terminal
+
+Run against 2.1.332 on 2026-11-28 with `--model haiku`, from a terminal claude started in a private tmux session (`claude --model haiku --permission-mode manual`) and asked to run `touch probe-file-created-by-tui`.
+
+**A second program can watch it live, read-only.** [LIVE]
+
+- `~/.claude/sessions/<pid>.json` is rewritten as the session changes: `{"pid","sessionId","cwd","kind":"interactive","entrypoint":"cli","status","waitingFor","tmux","messagingSocketPath","name","updatedAt","statusUpdatedAt",…}`. `status` was `idle`, then `waiting` with `waitingFor:"permission prompt"` while the prompt was on screen; the binary also has `busy` and the `waitingFor` values `input needed`, `worker request`, `sandbox request` and `dialog open` [BIN]. The file goes when the process exits. A headless `claude -p` registers too, with `kind:"interactive"` and `entrypoint:"sdk-cli"`, so `entrypoint` is what tells a terminal UI apart.
+- The transcript (§6.3) is appended as the turn runs: the prompt record, then the assistant `tool_use` record, were on disk while the permission prompt was still waiting.
+
+**It cannot be sent a prompt or a permission answer by another program.** [LIVE]
+
+- `claude -p --resume <id> "…"` while the terminal claude was waiting ran as a second, independent process on the same session id. It answered, cost $0.0097, and appended its own user and assistant records to the same transcript, along with an `interrupted` tool result for the terminal's pending call. The terminal kept showing its permission prompt. Two writers interleave one transcript (§6.2), so this corrupts the conversation rather than driving it.
+- The messaging socket (`messagingSocketPath`, `/tmp/cc-socks/<pid>.sock`, authenticated by the `<pid>.<hash>.key` file beside the registry entry) is claude's cross-session messaging. A headless claude's `SendMessage` tool reached the terminal session ("in that session's inbox, not yet read"). The message waited until the terminal turn ended, then arrived as a user record with `origin:{"kind":"peer"}`, wrapped in `<cross-session-message from=… from-name=…>` and labelled "not typed by your user". The terminal claude told the user it had not acted on it and that the peer's request "doesn't count as your approval for anything". It answers no permission prompt and is not a user prompt.
+- The background family (§7) gives a terminal byte stream through `attach`, not structured input, and only for sessions started with `--bg`.
+
+**What a phone UI can do, then.** Drive sessions a host starts or resumes headless (§3, §5); show terminal sessions read-only from the registry and the transcript, including that one is waiting on a permission prompt; and hand a terminal session over by stopping its claude and resuming it headless, which `takeOverInteractiveSession` and `takeOverBackgroundSession` in `Background.h` do. Typing into the pane itself works only for the program that owns the pane's pseudo-terminal (for CowTerm, its own pane), and is terminal input, not protocol.
