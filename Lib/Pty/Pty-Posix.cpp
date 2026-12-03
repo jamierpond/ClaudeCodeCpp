@@ -17,7 +17,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-#if __APPLE__
+#ifdef __APPLE__
 #include <util.h>
 #else
 #include <pty.h>
